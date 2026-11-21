@@ -16,7 +16,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let chromeStderr = '';
 let chromeExit = null;
 const chrome = spawn(chromeBin, [
-  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'zoomies-'))}`,
+  // Some CI runner kernels restrict unprivileged user namespaces, which Chrome's sandbox needs;
+  // without this flag Chrome hangs on launch instead of erroring. This page is our own trusted
+  // local build, not third-party web content, so disabling the sandbox here is low-risk.
+  '--headless=new', '--no-sandbox', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'zoomies-'))}`,
   '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   '--autoplay-policy=no-user-gesture-required', '--window-size=390,844', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
