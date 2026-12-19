@@ -37,7 +37,7 @@ The test loads the page in headless Chrome at phone size, clicks Play and saves 
 
 - Anything the site serves goes in `public/`; nothing outside it is deployed.
 - Keep it a static page with no build step, no bundler, no npm dependencies and no backend, unless the owner says otherwise.
-- Three.js is pinned to r128 from cdnjs with an SRI `integrity` hash and `crossorigin="anonymous"`. Any version or URL change must update the SRI hash (take it from `https://api.cdnjs.com/libraries/three.js/<ver>?fields=sri` and verify it by hashing the file) and the CSP in `public/_headers` if the host changes.
+- Three.js is pinned to r128 from cdnjs with an SRI `integrity` hash and `crossorigin="anonymous"`. Any version or URL change must update the SRI hash (take it from `https://api.cdnjs.com/libraries/three.js/<ver>?fields=sri` and verify it by hashing the file) and the CSP `script-src` in `public/_headers`, which allows only that exact file URL.
 - All sound is synthesised live with the Web Audio API. Add no audio, image or model asset files.
 - Keep the CSP working without `'unsafe-inline'`: no inline `<script>`, no inline `<style>` or `style="..."` attributes, and no `on*=` handlers in HTML. Setting `element.style.x` from JS is fine. A new external origin needs a matching CSP change in `public/_headers`.
 - Controls are mobile-first: swipe left/right to change lanes, swipe up or tap to jump, plus the keyboard (arrows, A/D/W, Space). Keep both working, and keep `touch-action: none` on the stage.
