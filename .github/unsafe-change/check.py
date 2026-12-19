@@ -295,6 +295,18 @@ def _check_sensitive_path(paths: list[str], words: list[str], exempt: list[str])
     return "%s: secrets/auth-handling path (%r)" % (paths[0], word)
 
 
+def _check_manifest(f: dict, path: str, paths: list[str], get) -> list[str] | None:
+    if not any(is_manifest(p) for p in paths):
+        return None
+    status = f["status"]
+    try:
+        base_text = get(f.get("previous_filename") or path, "base") if status != "added" else None
+        head_text = get(path, "head") if status != "removed" else None
+    except Exception as e:  # noqa: BLE001
+        return ["%s: could not read the manifest (%s)" % (path, e)]
+    return dependency_problems(path, base_text, head_text)
+
+
 def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     """Problems with the PR's files (empty = pass).
 
@@ -327,14 +339,9 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if problem:
             problems.append(problem)
             continue
-        if any(is_manifest(p) for p in paths):
-            try:
-                base_text = get(f.get("previous_filename") or path, "base") if status != "added" else None
-                head_text = get(path, "head") if status != "removed" else None
-            except Exception as e:  # noqa: BLE001
-                problems.append("%s: could not read the manifest (%s)" % (path, e))
-                continue
-            problems += dependency_problems(path, base_text, head_text)
+        probs = _check_manifest(f, path, paths, get)
+        if probs is not None:
+            problems += probs
             continue
         if status == "removed":
             continue
