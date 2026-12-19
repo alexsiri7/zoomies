@@ -251,10 +251,13 @@ _SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
 _SQL_ESCAPED_LITERAL = re.compile(r"'(?:[^'\\]|''|\\.)*'", re.S)
 _SQL_DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 _SQL_COMMENT_DELIM = re.compile(r"/\*|\*/")
+# Any way a migration can turn standard_conforming_strings off names one of these.
+_SQL_SCS_SETTER = re.compile(r"standard_conforming_strings|set_config|pg_settings", re.I)
 
 
 def _sql_ident_char(text: str, i: int) -> bool:
-    return i >= 0 and (text[i].isalnum() or text[i] in "_$")
+    """Whether text[i] continues an identifier; PostgreSQL counts any non-ASCII character."""
+    return i >= 0 and (text[i].isalnum() or text[i] in "_$" or not text[i].isascii())
 
 
 def _sql_comment_end(text: str, i: int) -> int | None:
@@ -329,9 +332,11 @@ _QUALIFIED = re.compile(
 
 def sql_problems(path: str, added: list[str], mig: dict) -> list[str]:
     text = "\n".join(added)
-    # Whether \' ends a '...' literal depends on standard_conforming_strings,
-    # which a migration can set: check the text read both ways.
-    codes = [_sql_code(text), _sql_code(text, backslash_quotes=True)]
+    # Whether \' ends a '...' literal depends on standard_conforming_strings:
+    # when the migration may turn it off, check the text read both ways.
+    codes = [_sql_code(text)]
+    if _SQL_SCS_SETTER.search(text):
+        codes.append(_sql_code(text, backslash_quotes=True))
     problems = []
     for pat in mig.get("deny_sql", []):
         m = next((m for code in codes if (m := re.search(pat, code, re.I))), None)

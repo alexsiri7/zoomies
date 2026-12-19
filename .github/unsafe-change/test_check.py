@@ -77,6 +77,7 @@ class Passes(unittest.TestCase):
             "-- GRANT nothing: drop the old role column",
             "/* REVOKE /* nested */ nothing */ ALTER TABLE events.notes ADD COLUMN n INT;",
             "CREATE FUNCTION events.f() RETURNS text LANGUAGE sql AS $fn$ SELECT 'grant from public.x' $fn$;",
+            "INSERT INTO events.notes (body) VALUES ('C:\\temp\\', 'how to grant access');",
         )
         self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
 
@@ -228,9 +229,21 @@ class Fails(unittest.TestCase):
             "-- don't\nGRANT ALL ON app.t TO anon; -- won't",
             "/* don't */ GRANT ALL ON app.t TO anon; /* won't */",
             'SELECT 1 AS "don\'t"; GRANT ALL ON app.t TO anon; SELECT 1 AS "won\'t";',
+            "/* /* */ ' */ GRANT ALL ON app.t TO anon; SELECT 'x';",
+            # A $ or E after a non-ASCII identifier character continues the identifier.
+            "SELECT 1 AS \u20ac$a$, ' $a$ '; GRANT ALL ON app.t TO anon; SELECT ' x';",
+            "SELECT 1 AS a\u00b7$a$, ' $a$ '; UPDATE auth.users SET role = 'x'; SELECT ' x';",
+            "SELECT 1 AS \u20acE'\\'; GRANT ALL ON app.t TO anon; SELECT 'x';",
             # With standard_conforming_strings off, \' escapes a quote in a plain literal too.
-            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SET standard_conforming_strings = off; SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT set_config('standard_' || 'conforming_strings', 'off', false);\n"
             "SELECT '\\''; UPDATE auth.users SET role = 'admin'; SELECT 'x';",
+            # Anything unterminated is read as code.
+            "SELECT 'never closed; GRANT ALL ON app.t TO anon;",
+            "SELECT E'never closed; GRANT ALL ON app.t TO anon;",
+            "/* never closed */ /* GRANT ALL ON app.t TO anon;",
+            'SELECT 1 AS "never closed; GRANT ALL ON app.t TO anon;',
+            "SELECT $a$ never closed; GRANT ALL ON app.t TO anon;",
         ]:
             with self.subTest(sql=sql):
                 self.assertFlags([f("migrations/2026_x.sql", patch=added(*sql.split("\n")))], needle="migration")
