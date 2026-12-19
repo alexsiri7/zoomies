@@ -295,6 +295,14 @@ def _check_sensitive_path(paths: list[str], words: list[str], exempt: list[str])
     return "%s: secrets/auth-handling path (%r)" % (paths[0], word)
 
 
+def _check_code_pattern(path: str, added: list[str], pats: list[str]) -> str | None:
+    for pat in pats:
+        line = next((l for l in added if re.search(pat, l)), None)
+        if line is not None:
+            return "%s: adds process/env/socket code (%s): %.80s" % (path, pat, line.strip())
+    return None
+
+
 def _added_lines(f: dict, path: str, status: str, get) -> list[str]:
     if f.get("patch") is not None:
         return _patch_added(f["patch"])
@@ -364,11 +372,9 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         except Exception as e:  # noqa: BLE001
             problems.append("%s: no diff and could not read the file (%s)" % (path, e))
             continue
-        for pat in pats:
-            line = next((l for l in added if re.search(pat, l)), None)
-            if line is not None:
-                problems.append("%s: adds process/env/socket code (%s): %.80s" % (path, pat, line.strip()))
-                break
+        problem = _check_code_pattern(path, added, pats)
+        if problem:
+            problems.append(problem)
         if is_mig:
             problems += sql_problems(path, added, mig)
     return problems
