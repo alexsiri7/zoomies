@@ -78,6 +78,7 @@ class Passes(unittest.TestCase):
             "/* REVOKE /* nested */ nothing */ ALTER TABLE events.notes ADD COLUMN n INT;",
             "CREATE FUNCTION events.f() RETURNS text LANGUAGE sql AS $fn$ SELECT 'grant from public.x' $fn$;",
             "INSERT INTO events.notes (body) VALUES ('C:\\temp\\', 'how to grant access');",
+            "CREATE FUNCTION events.g() RETURNS text LANGUAGE sql AS 'SELECT ''how to grant access''';",
         )
         self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
 
@@ -249,6 +250,13 @@ class Fails(unittest.TestCase):
             "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
             "SET U&\"standard\\005fconforming\\005fstrings\" = off;\n"
             "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            # A string PostgreSQL runs as code is read as code, as it runs.
+            "DO 'BEGIN GRANT ALL ON app.t TO anon; END';",
+            "DO LANGUAGE plpgsql /* x */ E'BEGIN GR\\101NT ALL ON app.t TO anon; END';",
+            "CREATE FUNCTION events.f() RETURNS void LANGUAGE sql\n"
+            "AS U&'GR!0041NT ALL ON app.t TO anon' UESCAPE '!';",
+            "DO 'BEGIN PERFORM set_config(''standard_conforming_strings'', ''off'', false); END';\n"
+            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
             # Anything unterminated is read as code.
             "SELECT 'never closed; GRANT ALL ON app.t TO anon;",
             "SELECT E'never closed; GRANT ALL ON app.t TO anon;",
@@ -264,6 +272,22 @@ class Fails(unittest.TestCase):
             f("migrations/2026_a.sql", patch=added("SET standard_conforming_strings = off;")),
             f("migrations/2026_b.sql", patch=added("SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';")),
         ], needle="migration")
+
+    def test_a_setting_turned_off_inside_a_string_run_as_code_reads_the_others_that_way(self):
+        for setter in ["DO 'BEGIN PERFORM set_config(''standard_conforming_strings'', ''off'', false); END';",
+                       "CREATE FUNCTION events.f() RETURNS void LANGUAGE sql AS E'SELECT s\\145t_config(''x'', ''y'', false)';"]:
+            with self.subTest(setter=setter):
+                self.assertFlags([
+                    f("migrations/2026_a.sql", patch=added(setter)),
+                    f("migrations/2026_b.sql", patch=added("SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';")),
+                ], needle="2026_b")
+
+    def test_whether_the_setting_is_turned_off_is_read_with_it_on(self):
+        # Read with it off, the setter would sit in a comment; it starts on, so it runs.
+        self.assertFlags([
+            f("migrations/2026_a.sql", patch=added("SELECT 'a\\' ' -- '; SET standard_conforming_strings = off;")),
+            f("migrations/2026_b.sql", patch=added("SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';")),
+        ], needle="2026_b")
 
     def test_python_migrations_are_checked_too(self):
         self.assertFlags([f("backend/alembic/versions/abc.py", patch=added("op.execute('GRANT ALL ON x TO y')"))], needle="migration")

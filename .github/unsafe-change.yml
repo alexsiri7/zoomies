@@ -119,7 +119,8 @@ migrations:
   # UPDATE/TABLE/REFERENCES (a table, not a column) in any other schema
   # fails; after ON, only a foreign schema below fails (ON is also a join
   # condition). Empty app_schemas: only the foreign schemas are checked.
-  # Comments and string literals are ignored.
+  # Comments and string literals are ignored, except a string PostgreSQL
+  # runs as code (a $tag$ body, a DO block, a function body after AS).
   app_schemas: []   # no database: only the well-known foreign schemas are checked
   foreign_schemas: [public, auth, storage, extensions, pg_catalog, information_schema, vault, realtime, supabase_functions, cron, net, pgsodium, graphql, pg_temp]
   deny_sql:
