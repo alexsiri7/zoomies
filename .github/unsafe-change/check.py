@@ -425,13 +425,21 @@ class GitHub:
     def closing_issues(self, pr: int, body: str) -> list[dict]:
         owner, name = self.repo.split("/", 1)
         q = {"query": "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p)"
-                      "{closingIssuesReferences(first:20){nodes{number}}}}}",
+                      "{closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}"
+                      " labels(first:100){nodes{name}}}}}}}",
              "variables": {"o": owner, "n": name, "p": pr}}
         gql = self.api("https://api.github.com/graphql", json.dumps(q).encode())
-        numbers = {n["number"] for n in gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]}
-        numbers |= {int(m) for m in CLOSING_RE.findall(body or "")}
-        return [{"number": n, "labels": [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]}
-                for n in sorted(numbers)]
+        labels = {}
+        for n in gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]:
+            # Screened issues live in this repo. Fail closed on any other
+            # rather than read its number as one of ours.
+            if n["repository"]["nameWithOwner"] != self.repo:
+                raise RuntimeError("PR #%d closes %s#%d, outside %s"
+                                   % (pr, n["repository"]["nameWithOwner"], n["number"], self.repo))
+            labels[n["number"]] = [l["name"] for l in n["labels"]["nodes"]]
+        for n in {int(m) for m in CLOSING_RE.findall(body or "")} - labels.keys():
+            labels[n] = [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]
+        return [{"number": n, "labels": labels[n]} for n in sorted(labels)]
 
 
 def check_pr(gh: GitHub, pr: int, policy: dict, force: bool = False) -> tuple[int, list[str], str]:

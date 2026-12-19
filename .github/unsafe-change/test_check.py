@@ -243,6 +243,29 @@ class Screened(unittest.TestCase):
     def test_closing_keywords(self):
         self.assertEqual(sorted(int(m) for m in check.CLOSING_RE.findall("Fixes #12, closes #3 and resolved #7; not #9")), [3, 7, 12])
 
+    def test_closing_issues_reads_only_this_repos_references(self):
+        def node(number, repo, *labels):
+            return {"number": number, "repository": {"nameWithOwner": repo},
+                    "labels": {"nodes": [{"name": l} for l in labels]}}
+
+        def api(nodes):
+            def call(url, data=None):
+                if url.endswith("/graphql"):
+                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}
+                self.assertEqual(url, "/issues/5")
+                return {"labels": [{"name": "bug"}]}
+            return call
+
+        gh = check.GitHub("o/r", "t")
+        with mock.patch.object(gh, "api", api([node(7, "o/r", "archon:auto-approved")])):
+            self.assertEqual(gh.closing_issues(1, "Closes #5, fixes #7 and closes other/repo#9"), [
+                {"number": 5, "labels": ["bug"]},
+                {"number": 7, "labels": ["archon:auto-approved"]},
+            ])
+        with mock.patch.object(gh, "api", api([node(7, "o/r"), node(7, "other/repo", "archon:auto-approved")])):
+            with self.assertRaises(RuntimeError):
+                gh.closing_issues(1, "Closes other/repo#7")
+
     def test_globs(self):
         self.assertTrue(check.glob_match("a/b/Dockerfile.dev", "Dockerfile*"))
         self.assertTrue(check.glob_match(".github/workflows/x.yml", ".github/*"))
