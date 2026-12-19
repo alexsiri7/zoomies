@@ -7,11 +7,12 @@ A 3D endless-runner for phones: a ginger-and-white cat with the 3am zoomies runs
 A static page with no build step and no dependencies:
 
 - `public/`: the only directory Cloudflare Pages serves. Everything else in the repo (tests, `.github/`, docs) stays private, so every file the site needs lives here.
-  - `public/index.html`: markup only. It loads Three.js r128 from cdnjs (with SRI), `things.js`, `rules.js`, `sound.js` and `game.js`.
+  - `public/index.html`: markup only. It loads Three.js r128 from cdnjs (with SRI), `things.js`, `envs.js`, `rules.js`, `sound.js` and `game.js`.
   - `public/things.js`: the collectable, obstacle and finish builders and `LEVELS`, published as `window.ZoomiesThings`. It touches no DOM, so `tests/style.mjs` can build them.
+  - `public/envs.js`: the three levels' scenery (the hallway, the garden and the rooftops), published as `window.ZoomiesEnvs`. Each builder returns `{root,bg,fog,near,far,hemi,light,update}`; the shared helpers (`strip`, `sideWalls`, `skyGradient`, `scrollingDecor`) keep the walls, skies and scrolling decor written once.
   - `public/rules.js`: the game rules over plain data (score, speeds, the jump arc, collisions, rewards, row planning, level progress), published as `window.ZoomiesRules`. It touches no DOM, THREE, storage or audio, so `tests/rules.mjs` can run it.
   - `public/sound.js`: all the sound, synthesised live with the Web Audio API (the sound effects, the meow and the music), published as `window.ZoomiesSound`. It reads no DOM, storage or game state: `game.js` passes in the tune (`setTune`), the game speed the beat follows (a getter given to `startMusic`) and the mute setting (`setMuted`).
-  - `public/game.js`: the game (Three.js scene, input, the levels loop, the mute button and its `zoomies-muted` setting).
+  - `public/game.js`: the game (Three.js scene, the active environment (`ENVS`/`setEnv`), input, the levels loop, the mute button and its `zoomies-muted` setting).
   - `public/style.css`: the styles.
   - `public/fonts/`: the self-hosted Bungee and Nunito fonts (latin subset, woff2), each with its SIL OFL licence.
   - `public/_headers`: the Cloudflare Pages response headers: the CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy and `Cache-Control: no-cache`. Pages does not serve it.
