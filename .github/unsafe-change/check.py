@@ -452,6 +452,17 @@ def check_pr(gh: GitHub, pr: int, policy: dict, force: bool = False) -> tuple[in
     return 0, [], "unsafe-change: ok — %d file(s), nothing on the denylist (closes %s)" % (len(files), closes)
 
 
+def one_line(text: str) -> str:
+    """text with non-printable characters escaped as repr() does.
+
+    Problems quote file names, dependency names and diff text from the PR.
+    Git allows a newline in a file name, and a line of the Actions log that
+    starts with `::` is a workflow command, so a raw one could forge
+    annotations in the log the owner reads.
+    """
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--dry-run"]:
         args = argv[1:]
@@ -470,14 +481,14 @@ def main(argv: list[str]) -> int:
             held += code
             print("#%s %s" % (n, "HOLD" if code else "pass"))
             for p in problems:
-                print("    - " + p)
+                print("    - " + one_line(p))
         print("%d of %d would be held" % (held, len(args)))
         return 0
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
     code, problems, summary = check_pr(gh, int(os.environ["PR_NUMBER"]), load_policy())
     print(summary)
     for p in problems:
-        print("  - " + p)
+        print("  - " + one_line(p))
     return code
 
 
