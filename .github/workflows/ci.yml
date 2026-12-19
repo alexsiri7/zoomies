@@ -18,8 +18,9 @@ jobs:
     # (tests/serve.mjs), so the CSP and headers are the production ones, and
     # loads the game in headless Chrome: fails on uncaught JS errors, console
     # errors, CSP violations, a missing WebGL canvas or collectables that stay
-    # still. First, tests/style.mjs checks that only collectables glow gold and
-    # bob, and only low obstacles carry the hurdle.
+    # still. First, tests/rules.mjs checks the game rules in public/rules.js,
+    # and tests/style.mjs checks that only collectables glow gold and bob, and
+    # only low obstacles carry the hurdle.
     name: smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -30,6 +31,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
+      - name: Game rules test
+        run: node tests/rules.mjs
       - name: Collectable/obstacle style test
         run: node tests/style.mjs
       - name: Serve public/ with the _headers rules

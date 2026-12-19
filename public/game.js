@@ -1,10 +1,8 @@
 (function(){
-const LANES=[-2.3,0,2.3];
-const LEVEL_LEN=650;
-const MAX_LIVES=9;
 const reduceMotion=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $=id=>document.getElementById(id);
 const {lam,box,cyl,LEVELS,kibble,bowl,bob}=window.ZoomiesThings;
+const {LANES,MAX_LIVES,BASE_Y,JUMP_VY,LEVEL_BONUS,INVULN_SECS,score,levelSpeed,rampSpeed,nextSpawnGap,onGround,stepJump,collides,reward,planRow,levelProgress}=window.ZoomiesRules;
 
 let best=0;
 try{best=parseInt(localStorage.getItem('zoomies-best')||'0',10)||0}catch(e){}
@@ -264,7 +262,6 @@ const tail=new THREE.Group();tail.position.set(0,0.15,0.6);cat.add(tail);
 const tailSeg=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,0.9,6),ginger);tailSeg.position.y=0.45;tail.add(tailSeg);
 const tailTip=new THREE.Mesh(new THREE.SphereGeometry(0.1,6,6),white);tailTip.position.y=0.92;tail.add(tailTip);
 scene.add(cat);
-const BASE_Y=0.62;
 const shadow=new THREE.Mesh(new THREE.CircleGeometry(0.75,20),new THREE.MeshBasicMaterial({color:0x3a2014,transparent:true,opacity:.3}));
 shadow.rotation.x=-Math.PI/2;shadow.position.y=0.03;scene.add(shadow);
 
@@ -279,25 +276,12 @@ function add(type,sub,lane,z){
   m.position.x=lane===null?0:LANES[lane];m.position.z=z;scene.add(m);
   things.push({type,sub,mesh:m});
 }
-const pick=o=>{const k=Object.keys(o);return k[Math.floor(Math.random()*k.length)];};
-function spawnRow(z){
-  const L=LEVELS[levelIdx%LEVELS.length];const free=Math.floor(Math.random()*3);
-  for(let l=0;l<3;l++){
-    if(l===free){
-      if(Math.random()<.12)add('bowl',null,l,z-1);
-      else if(Math.random()<.65)for(let k=0;k<3;k++)add('kibble',null,l,z-k*2.2);
-      continue;
-    }
-    const r=Math.random();
-    if(r<.45)add('tall',pick(L.tall),l,z);else if(r<.78)add('low',pick(L.low),l,z);
-  }
-}
+function spawnRow(z){planRow(LEVELS[levelIdx%LEVELS.length],Math.random).forEach(p=>add(p.type,p.sub,p.lane,z+p.dz));}
 function clearThings(){things.forEach(t=>scene.remove(t.mesh));things=[];}
 
 // ---------- State ----------
 let state='menu',lane=1,py=BASE_Y,vy=0,speed=9,dist=0,eaten=0,bonus=0,nextSpawn=0,shake=0,t=0,run=0;
 let lives=MAX_LIVES,invuln=0,levelIdx=0,levelDist=0,finishSpawned=false,transitioning=false,token=0;
-function score(){return Math.floor(dist/2)+eaten*10+bonus;}
 function updateHud(){
   $('kibble').textContent=eaten+' kibble';
   $('lives').textContent='♥'.repeat(lives)+'♡'.repeat(MAX_LIVES-lives);
@@ -308,22 +292,21 @@ function showBanner(n,name){
   $('bLvl').textContent='Level '+n;$('bName').textContent=name;
   $('banner').classList.add('show');setTimeout(()=>$('banner').classList.remove('show'),1900);
 }
-function levelSpeed(){return Math.min(30,17+levelIdx*2.5);}
 
 function start(){
   token++;clearThings();lane=1;cat.position.x=0;py=BASE_Y;vy=0;dist=0;eaten=0;bonus=0;nextSpawn=28;
   lives=MAX_LIVES;invuln=0;levelIdx=0;levelDist=0;finishSpawned=false;transitioning=false;cat.visible=true;
-  setEnv(0);tune=0;speed=levelSpeed();
+  setEnv(0);tune=0;speed=levelSpeed(levelIdx);
   updateHud();state='play';$('menu').hidden=true;$('over').hidden=true;
   initAudio();startMusic();showBanner(1,LEVELS[0].name);
 }
 function nextLevel(){
-  const my=++token;transitioning=true;bonus+=100;sfx.level();
+  const my=++token;transitioning=true;bonus+=LEVEL_BONUS;sfx.level();
   $('fade').style.opacity=1;
   setTimeout(()=>{
     if(my!==token)return;
     levelIdx++;clearThings();const L=LEVELS[levelIdx%LEVELS.length];
-    setEnv(L.env);tune=L.tune;levelDist=0;finishSpawned=false;nextSpawn=30;speed=levelSpeed();
+    setEnv(L.env);tune=L.tune;levelDist=0;finishSpawned=false;nextSpawn=30;speed=levelSpeed(levelIdx);
     updateHud();$('fade').style.opacity=0;
     const lap=Math.floor(levelIdx/LEVELS.length);
     showBanner(levelIdx+1,L.name+(lap?' (faster!)':''));
@@ -336,11 +319,11 @@ function hit(what){
   $('flash').style.opacity=.45;setTimeout(()=>$('flash').style.opacity=0,110);
   shake=reduceMotion?0:0.35;
   if(lives<=0){gameOver(what);return;}
-  sfx.hit();invuln=1.6;
+  sfx.hit();invuln=INVULN_SECS;
 }
 function gameOver(what){
   sfx.crash();stopMusic();state='dying';shake=reduceMotion?0:0.45;token++;
-  const s=score();const nb=s>best;if(nb){best=s;saveBest();}
+  const s=score({dist,eaten,bonus});const nb=s>best;if(nb){best=s;saveBest();}
   setTimeout(()=>{
     state='over';cat.visible=true;
     $('overMsg').textContent='Your ninth life ended on '+what+', on level '+(levelIdx+1)+', after '+eaten+' kibble';
@@ -352,7 +335,7 @@ function gameOver(what){
 }
 
 function steer(d){if(state!=='play')return;lane=Math.max(0,Math.min(2,lane+d));}
-function jump(){if(state!=='play')return;if(py<=BASE_Y+0.01){vy=9.5;sfx.jump();}}
+function jump(){if(state!=='play')return;if(onGround(py)){vy=JUMP_VY;sfx.jump();}}
 
 $('playBtn').addEventListener('click',()=>{start();meow(0.05,1.1);});
 $('againBtn').addEventListener('click',start);
@@ -388,24 +371,31 @@ function frame(now){
   const dt=Math.min((now-last)/1000,0.05);last=now;t+=dt;
   const spd=state==='play'?speed:(state==='dying'?0:8);
   const d=spd*dt;
-
-  if(state==='play'){
-    speed=Math.min(44,speed+0.3*dt);
-    dist+=d;levelDist+=d;
-    if(!transitioning&&!finishSpawned){
-      if(levelDist<LEVEL_LEN-15){nextSpawn-=d;if(nextSpawn<=0){spawnRow(-110);nextSpawn=Math.max(9,17-speed*0.18)+Math.random()*5;}}
-      if(levelDist>=LEVEL_LEN){add('finish',null,null,-110);finishSpawned=true;}
-    }
-    vy-=26*dt;py+=vy*dt;if(py<BASE_Y){py=BASE_Y;vy=0;}
-    if(invuln>0){invuln-=dt;cat.visible=invuln<=0||Math.floor(invuln*12)%2===0;}
-    $('score').textContent=score();
-    $('fill').style.width=Math.min(100,levelDist/LEVEL_LEN*100)+'%';
-  }
-
+  if(state==='play')advanceRun(dt,d);
   env.update(d);
-
+  animateCat(dt,spd);
+  moveThings(dt,d);
+  followCamera(dt);
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+function advanceRun(dt,d){
+  speed=rampSpeed(speed,dt);
+  dist+=d;levelDist+=d;
+  if(!transitioning&&!finishSpawned)spawnIfDue(d);
+  ({py,vy}=stepJump(py,vy,dt));
+  if(invuln>0){invuln-=dt;cat.visible=invuln<=0||Math.floor(invuln*12)%2===0;}
+  $('score').textContent=score({dist,eaten,bonus});
+  $('fill').style.width=levelProgress(levelDist).percent+'%';
+}
+function spawnIfDue(d){
+  const p=levelProgress(levelDist);
+  if(p.spawning){nextSpawn-=d;if(nextSpawn<=0){spawnRow(-110);nextSpawn=nextSpawnGap(speed,Math.random);}}
+  if(p.finishDue){add('finish',null,null,-110);finishSpawned=true;}
+}
+function animateCat(dt,spd){
   run+=spd*dt*0.9;
-  const air=py>BASE_Y+0.01;
+  const air=!onGround(py);
   legs.forEach((l,i)=>{l.rotation.x=air?(i<2?-0.8:0.8):Math.sin(run+(i%2?Math.PI:0)+(i<2?0:Math.PI/2))*0.9*Math.min(1,spd/10);});
   tail.rotation.z=Math.sin(t*6)*0.35;tail.rotation.x=0.5+(air?0.5:0);
   head.rotation.x=air?-0.15:Math.sin(run*2)*0.04;
@@ -415,34 +405,33 @@ function frame(now){
   cat.rotation.z=(cat.position.x-tx)*0.25;cat.rotation.y=(cat.position.x-tx)*0.3;cat.rotation.x=vy*0.02;
   shadow.position.x=cat.position.x;
   const s=Math.max(.4,1-(py-BASE_Y)*0.25);shadow.scale.set(s,s,s);
-
-  const L=LEVELS[levelIdx%LEVELS.length];
+}
+function moveThings(dt,d){
   for(let i=things.length-1;i>=0;i--){
-    const o=things[i],m=o.mesh;
+    const m=things[i].mesh;
     m.position.z+=d;
     if(m.userData.bob)bob(m,dt,t);
-    if(state==='play'){
-      const dz=Math.abs(m.position.z),dx=Math.abs(m.position.x-cat.position.x);
-      if(o.type==='finish'){
-        if(m.position.z>-0.5&&!transitioning){nextLevel();}
-      }else if(o.type==='kibble'){
-        if(dz<1&&dx<1&&Math.abs(m.position.y-py)<1.2){eaten++;sfx.crunch();pickupFx();updateHud();scene.remove(m);things.splice(i,1);continue;}
-      }else if(o.type==='bowl'){
-        if(dz<1&&dx<1&&py<1.6){eaten+=5;bonus+=25;sfx.bowl();pickupFx();updateHud();scene.remove(m);things.splice(i,1);continue;}
-      }else if(invuln<=0){
-        const hitIt=o.type==='tall'?(dz<0.95&&dx<1.2):(dz<0.7&&dx<1.2&&py<1.3);
-        if(hitIt){hit(L[o.type][o.sub][1]);scene.remove(m);things.splice(i,1);continue;}
-      }
-    }
-    if(m.position.z>9){scene.remove(m);things.splice(i,1);}
+    if((state==='play'&&touch(things[i]))||m.position.z>9){scene.remove(m);things.splice(i,1);}
   }
-
+}
+// Acts on the cat touching thing o; true when o is used up.
+function touch(o){
+  const pos=o.mesh.position,r=reward(o.type);
+  if(o.type==='finish'){if(!transitioning&&collides('finish',pos,cat.position.x,py))nextLevel();return false;}
+  if(!r&&invuln>0)return false;
+  if(!collides(o.type,pos,cat.position.x,py))return false;
+  if(r)collect(o.type,r);else hit(LEVELS[levelIdx%LEVELS.length][o.type][o.sub][1]);
+  return true;
+}
+function collect(type,r){
+  eaten+=r.eaten;bonus+=r.bonus;
+  if(type==='bowl')sfx.bowl();else sfx.crunch();
+  pickupFx();updateHud();
+}
+function followCamera(dt){
   camera.position.set(camBase.x+cat.position.x*0.45,camBase.y+(py-BASE_Y)*0.25,camBase.z);
   if(shake>0){shake-=dt;camera.position.x+=(Math.random()-.5)*shake;camera.position.y+=(Math.random()-.5)*shake;}
   camera.lookAt(cat.position.x*0.6,1,-8);
-
-  renderer.render(scene,camera);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 })();
