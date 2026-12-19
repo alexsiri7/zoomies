@@ -70,6 +70,24 @@ class Passes(unittest.TestCase):
         )
         self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
 
+    def test_literals_and_comments_in_migrations_are_ignored(self):
+        sql = added(
+            "SELECT $$it's$$, $q$don't$q$;",
+            "INSERT INTO events.notes (body) VALUES ('grant it''s owner to me'), (E'revoke\\n\\'copy\\''), (U&'execute');",
+            "-- GRANT nothing: drop the old role column",
+            "/* REVOKE /* nested */ nothing */ ALTER TABLE events.notes ADD COLUMN n INT;",
+            "CREATE FUNCTION events.f() RETURNS text LANGUAGE sql AS $fn$ SELECT 'grant from public.x' $fn$;",
+            "INSERT INTO events.notes (body) VALUES ('C:\\temp\\', 'how to grant access');",
+        )
+        self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
+
+    def test_a_comment_naming_the_setting_reads_no_migration_that_way(self):
+        self.assertEqual(ev([
+            f("migrations/2026_a.sql", patch=added("-- see pg_settings and set_config('standard_conforming_strings')",
+                                                   "ALTER TABLE events.notes ADD COLUMN n INT;")),
+            f("migrations/2026_b.sql", patch=added("INSERT INTO events.notes (body) VALUES ('C:\\temp\\', 'how to grant access');")),
+        ]), [])
+
     def test_version_bumps_and_lockfiles_pass(self):
         base = '[package]\nname = "m"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.1"\ntokio = { version = "1", features = ["rt"] }\n'
         head = base.replace('"1.0.1"', '"1.0.2"').replace('["rt"]', '["rt", "macros"]').replace('0.1.0', '0.2.0')
@@ -208,8 +226,44 @@ class Fails(unittest.TestCase):
             "COPY events.x FROM PROGRAM 'id';",
             "SELECT pg_read_file('/etc/passwd');",
             "CREATE INDEX ON auth.users (email);",
+            # A quote the literal stripper misreads must not hide the statement after it.
+            "SELECT E'\\\\'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT E'\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT e'it\\'s'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT U&'d\\0061t\\0061'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT $$ ' $$; GRANT ALL ON app.t TO anon; SELECT '$$';",
+            "SELECT $q$ ' $q$; GRANT ALL ON app.t TO anon; SELECT '$q$';",
+            "-- don't\nGRANT ALL ON app.t TO anon; -- won't",
+            "/* don't */ GRANT ALL ON app.t TO anon; /* won't */",
+            'SELECT 1 AS "don\'t"; GRANT ALL ON app.t TO anon; SELECT 1 AS "won\'t";',
+            "/* /* */ ' */ GRANT ALL ON app.t TO anon; SELECT 'x';",
+            # A $ or E after a non-ASCII identifier character continues the identifier.
+            "SELECT 1 AS \u20ac$a$, ' $a$ '; GRANT ALL ON app.t TO anon; SELECT ' x';",
+            "SELECT 1 AS a\u00b7$a$, ' $a$ '; UPDATE auth.users SET role = 'x'; SELECT ' x';",
+            "SELECT 1 AS \u20acE'\\'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            # With standard_conforming_strings off, \' escapes a quote in a plain literal too.
+            "SET standard_conforming_strings = off; SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT set_config('standard_' || 'conforming_strings', 'off', false);\n"
+            "SELECT '\\''; UPDATE auth.users SET role = 'admin'; SELECT 'x';",
+            "UPDATE pg_settings SET setting = 'off' WHERE name = 'standard_' || 'conforming_strings';\n"
+            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SET U&\"standard\\005fconforming\\005fstrings\" = off;\n"
+            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            # Anything unterminated is read as code.
+            "SELECT 'never closed; GRANT ALL ON app.t TO anon;",
+            "SELECT E'never closed; GRANT ALL ON app.t TO anon;",
+            "/* never closed */ /* GRANT ALL ON app.t TO anon;",
+            'SELECT 1 AS "never closed; GRANT ALL ON app.t TO anon;',
+            "SELECT $a$ never closed; GRANT ALL ON app.t TO anon;",
         ]:
-            self.assertFlags([f("migrations/2026_x.sql", patch=added(sql))], needle="migration")
+            with self.subTest(sql=sql):
+                self.assertFlags([f("migrations/2026_x.sql", patch=added(*sql.split("\n")))], needle="migration")
+
+    def test_turning_standard_conforming_strings_off_in_one_migration_reads_the_others_that_way(self):
+        self.assertFlags([
+            f("migrations/2026_a.sql", patch=added("SET standard_conforming_strings = off;")),
+            f("migrations/2026_b.sql", patch=added("SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';")),
+        ], needle="migration")
 
     def test_python_migrations_are_checked_too(self):
         self.assertFlags([f("backend/alembic/versions/abc.py", patch=added("op.execute('GRANT ALL ON x TO y')"))], needle="migration")
