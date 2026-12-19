@@ -25,7 +25,7 @@ deny_paths:
   - "railway.*"
   - "fly.toml"
   - "vercel.json"
-  - "wrangler.toml"
+  - "wrangler.*"           # wrangler.toml, wrangler.json, wrangler.jsonc: Pages/Workers config
   - "Procfile"
   - "ops/*"
   - "scripts/deploy*"
@@ -51,6 +51,8 @@ extra_deny_paths:
   - "_redirects"           # Cloudflare Pages redirects
   - "_routes.json"         # Cloudflare Pages Functions routing
   - "functions/*"          # Cloudflare Pages Functions (server-side code, deployed from the repo root)
+  - "_worker.js"           # Cloudflare Pages advanced-mode worker: server-side code in front of every request
+  - "*_worker.js/*"        # the directory form, public/_worker.js/index.js etc.
   - "tests/smoke.mjs"      # the CI gate that catches JS errors and CSP violations
   - "tests/serve.mjs"      # applies _headers for that gate
 
@@ -93,6 +95,7 @@ code_patterns:
     - '\bDeno\.(run|Command|env)\b'
     - '(require\s*\(\s*|from\s+|import\s*\(\s*)[''"](node:)?(net|dgram|tls|cluster|worker_threads)[''"]'
     - '\b(execa|shelljs)\b'
+    - '(from\s+|import\s*\(\s*)[''"]cloudflare:'    # cloudflare:sockets, cloudflare:workers
   mjs: *js
   cjs: *js
   jsx: *js
