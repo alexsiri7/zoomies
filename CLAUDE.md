@@ -7,14 +7,16 @@ A 3D endless-runner for phones: a ginger-and-white cat with the 3am zoomies runs
 A static page with no build step and no dependencies:
 
 - `public/`: the only directory Cloudflare Pages serves. Everything else in the repo (tests, `.github/`, docs) stays private, so every file the site needs lives here.
-  - `public/index.html`: markup only. It loads Three.js r128 from cdnjs (with SRI), `things.js` and `game.js`.
+  - `public/index.html`: markup only. It loads Three.js r128 from cdnjs (with SRI), `things.js`, `rules.js` and `game.js`.
   - `public/things.js`: the collectable, obstacle and finish builders and `LEVELS`, published as `window.ZoomiesThings`. It touches no DOM, so `tests/style.mjs` can build them.
+  - `public/rules.js`: the game rules over plain data (score, speeds, the jump arc, collisions, rewards, row planning, level progress), published as `window.ZoomiesRules`. It touches no DOM, THREE, storage or audio, so `tests/rules.mjs` can run it.
   - `public/game.js`: the game (Three.js scene, input, the levels loop, Web Audio sound).
   - `public/style.css`: the styles.
   - `public/fonts/`: the self-hosted Bungee and Nunito fonts (latin subset, woff2), each with its SIL OFL licence.
   - `public/_headers`: the Cloudflare Pages response headers: the CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy and `Cache-Control: no-cache`. Pages does not serve it.
 - `tests/serve.mjs`: a tiny static server with no dependencies that serves `public/` with the `_headers` rules applied, as Pages does.
 - `tests/smoke.mjs`: a headless Chrome smoke test with no dependencies (Node >= 22).
+- `tests/rules.mjs`: checks the rules in `public/rules.js`, with no dependencies (Node >= 22).
 - `tests/style.mjs`: checks the collectable and obstacle style rule against the real Three.js r128, with no dependencies (Node >= 22).
 
 ## Run
@@ -29,10 +31,11 @@ node tests/serve.mjs public 8000   # then open http://127.0.0.1:8000/ (with the 
 
 ```sh
 node tests/smoke.mjs http://127.0.0.1:8000/ /tmp/zoomies-shots
+node tests/rules.mjs
 node tests/style.mjs   # optionally with a local copy of three.min.js r128 as the argument
 ```
 
-The test loads the page in headless Chrome at phone size, clicks Play and saves `menu.png` and `playing.png`. It fails on uncaught JS errors, `console.error`, CSP violations, a web font that fails to load, a missing WebGL canvas, or a spawned collectable that does not bob and spin (it wraps the `kibble`/`bowl` builders on `window.ZoomiesThings` to find them). `tests/style.mjs` builds every collectable, obstacle and finish from `public/things.js` and checks their materials, motion and markers. CI (`.github/workflows/ci.yml`) runs both, the smoke test against `tests/serve.mjs`, which applies `public/_headers`, so the production CSP is exercised. For any UI or gameplay change, look at the screenshots, not just the exit code.
+The test loads the page in headless Chrome at phone size, clicks Play and saves `menu.png` and `playing.png`. It fails on uncaught JS errors, `console.error`, CSP violations, a web font that fails to load, a missing WebGL canvas, or a spawned collectable that does not bob and spin (it wraps the `kibble`/`bowl` builders on `window.ZoomiesThings` to find them). `tests/style.mjs` builds every collectable, obstacle and finish from `public/things.js` and checks their materials, motion and markers. `tests/rules.mjs` runs `public/rules.js` without a DOM and checks the score, speeds, jump arc, collisions, rewards and row planning. CI (`.github/workflows/ci.yml`) runs all three, the smoke test against `tests/serve.mjs`, which applies `public/_headers`, so the production CSP is exercised. For any UI or gameplay change, look at the screenshots, not just the exit code.
 
 ## Invariants
 

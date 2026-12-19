@@ -12,7 +12,7 @@ Tall things (bookcases, bushes, chimneys) have to be dodged. Low things (footsto
 
 ## Running it
 
-It's a static page with no build step: `public/index.html`, `public/style.css`, `public/things.js` and `public/game.js`. Serve the `public` folder and open it in a browser:
+It's a static page with no build step: `public/index.html`, `public/style.css`, `public/things.js`, `public/rules.js` and `public/game.js`. Serve the `public` folder and open it in a browser:
 
 ```sh
 node tests/serve.mjs public 8000   # or: python3 -m http.server -d public 8000
@@ -27,6 +27,8 @@ node tests/smoke.mjs http://127.0.0.1:8000/ /tmp/zoomies-shots
 ```
 
 To check that only pickups glow gold and bob, and only low obstacles carry the hurdle: `node tests/style.mjs`.
+
+To check the game's rules (score, speeds, the jump arc, collisions, rewards and row planning) without playing it: `node tests/rules.mjs`.
 
 ## Tech
 
