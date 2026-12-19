@@ -458,7 +458,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if is_mig:
             migrations.append((path, added))
     # The setting holds for the rest of the session, which runs every migration in the PR.
-    scs_may_be_off = any(_SQL_SCS_SETTER.search(line) for _, added in migrations for line in added)
+    scs_may_be_off = any(_SQL_SCS_SETTER.search(_sql_code("\n".join(added))) for _, added in migrations)
     for path, added in migrations:
         problems += sql_problems(path, added, mig, scs_may_be_off)
     return problems

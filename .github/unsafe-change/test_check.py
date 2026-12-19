@@ -81,6 +81,13 @@ class Passes(unittest.TestCase):
         )
         self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
 
+    def test_a_comment_naming_the_setting_reads_no_migration_that_way(self):
+        self.assertEqual(ev([
+            f("migrations/2026_a.sql", patch=added("-- see pg_settings and set_config('standard_conforming_strings')",
+                                                   "ALTER TABLE events.notes ADD COLUMN n INT;")),
+            f("migrations/2026_b.sql", patch=added("INSERT INTO events.notes (body) VALUES ('C:\\temp\\', 'how to grant access');")),
+        ]), [])
+
     def test_version_bumps_and_lockfiles_pass(self):
         base = '[package]\nname = "m"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.1"\ntokio = { version = "1", features = ["rt"] }\n'
         head = base.replace('"1.0.1"', '"1.0.2"').replace('["rt"]', '["rt", "macros"]').replace('0.1.0', '0.2.0')
