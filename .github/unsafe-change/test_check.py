@@ -49,6 +49,10 @@ class Passes(unittest.TestCase):
             f("src/old.rs", "removed"),
         ]), [])
 
+    def test_worker_lookalikes_pass(self):
+        self.assertEqual(ev([f("public/my_worker.json.md", patch=added("x")),
+                             f("public/game.js", "modified", added("const worker = null;"))]), [])
+
     def test_ordinary_migrations_in_the_app_schema_pass(self):
         sql = added(
             "CREATE TABLE events.things (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL REFERENCES events.sources (key));",
@@ -85,6 +89,14 @@ class Fails(unittest.TestCase):
                      "app/build.gradle.kts", "public/_headers", "_redirects", "tests/smoke.mjs",
                      "tests/serve.mjs"]:
             self.assertFlags([f(path, "modified", added("x"))], needle=path)
+
+    def test_pages_worker_and_wrangler_configs(self):
+        for p in ["public/_worker.js", "_worker.js", "public/_worker.js/index.js",
+                  "wrangler.json", "wrangler.jsonc", "wrangler.toml"]:
+            self.assertTrue(ev([f(p, patch=added("export default {}"))]), p)
+
+    def test_cloudflare_runtime_imports(self):
+        self.assertTrue(ev([f("public/x.js", patch=added("import { connect } from 'cloudflare:sockets';"))]))
 
     def test_removing_or_renaming_away_from_a_denied_path_fails(self):
         self.assertFlags([f(".github/workflows/unsafe-change.yml", "removed")])
