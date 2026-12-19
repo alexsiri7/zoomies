@@ -75,15 +75,18 @@ const shadow=new THREE.Mesh(new THREE.CircleGeometry(0.75,20),new THREE.MeshBasi
 shadow.rotation.x=-Math.PI/2;shadow.position.y=0.03;scene.add(shadow);
 
 let things=[];
+const CENTRE_LANE=1;
+const ENTRIES={
+  tall:(L,sub)=>L.tall[sub],
+  low:(L,sub)=>L.low[sub],
+  kibble:()=>({build:kibble}),
+  bowl:()=>({build:bowl}),
+  finish:L=>({build:L.finish}),
+};
 function add(type,sub,lane,z){
-  const L=LEVELS[levelIdx%LEVELS.length];let m;
-  if(type==='tall')m=L.tall[sub][0]();
-  else if(type==='low')m=L.low[sub][0]();
-  else if(type==='kibble')m=kibble();
-  else if(type==='bowl')m=bowl();
-  else m=L.finish();
-  m.position.x=lane===null?0:LANES[lane];m.position.z=z;scene.add(m);
-  things.push({type,sub,mesh:m});
+  const {build,label}=ENTRIES[type](LEVELS[levelIdx%LEVELS.length],sub),m=build();
+  m.position.x=LANES[lane];m.position.z=z;scene.add(m);
+  things.push({type,label,mesh:m});
 }
 function spawnRow(z){planRow(LEVELS[levelIdx%LEVELS.length],Math.random).forEach(p=>add(p.type,p.sub,p.lane,z+p.dz));}
 function clearThings(){things.forEach(t=>scene.remove(t.mesh));things=[];}
@@ -200,7 +203,7 @@ function advanceRun(dt,d){
 function spawnIfDue(d){
   const p=levelProgress(levelDist);
   if(p.spawning){nextSpawn-=d;if(nextSpawn<=0){spawnRow(-110);nextSpawn=nextSpawnGap(speed,Math.random);}}
-  if(p.finishDue){add('finish',null,null,-110);finishSpawned=true;}
+  if(p.finishDue){add('finish',null,CENTRE_LANE,-110);finishSpawned=true;}
 }
 function animateCat(dt,spd){
   run+=spd*dt*0.9;
@@ -229,7 +232,7 @@ function touch(o){
   if(o.type==='finish'){if(!transitioning&&collides('finish',pos,cat.position.x,py))nextLevel();return false;}
   if(!r&&invuln>0)return false;
   if(!collides(o.type,pos,cat.position.x,py))return false;
-  if(r)collect(o.type,r);else hit(LEVELS[levelIdx%LEVELS.length][o.type][o.sub][1]);
+  if(r)collect(o.type,r);else hit(o.label);
   return true;
 }
 function collect(type,r){
