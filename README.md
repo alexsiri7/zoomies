@@ -30,4 +30,4 @@ To check that only pickups glow gold and bob, and only low obstacles carry the h
 
 ## Tech
 
-Three.js r128 is loaded from cdnjs, pinned with a Subresource Integrity hash. All sound (music, crunches, meows) is synthesised live with the Web Audio API, so there are no asset files.
+Three.js r128 is loaded from cdnjs, pinned with a Subresource Integrity hash. All sound (music, crunches, meows) is synthesised live with the Web Audio API, so there are no audio files. The Bungee and Nunito fonts are self-hosted from `public/fonts/` under the SIL Open Font License, so the page sends no request to Google.
