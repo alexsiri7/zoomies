@@ -1,7 +1,7 @@
 // Headless Chrome smoke test with no dependencies (Node >= 22 for the global WebSocket).
 // Usage: node tests/smoke.mjs <url> [screenshot-dir]
 // Fails on uncaught JS errors, console errors, CSP violations, a web font that fails to load, a missing WebGL canvas,
-// or collectables that do not bob and spin in the running game.
+// collectables that do not bob and spin in the running game, or a mute button that does not reach the sound.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,6 +74,11 @@ try {
     Object.defineProperty(window, 'ZoomiesThings', { configurable: true, get: () => zt, set(v) {
       for (const k of ['kibble', 'bowl']) { const build = v[k]; v[k] = (...a) => { const m = build(...a); window.__pickups.push(m); return m; }; }
       zt = v; } });` });
+  // Record every mute setting game.js hands to sound.js.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__muted = []; let zs;
+    Object.defineProperty(window, 'ZoomiesSound', { configurable: true, get: () => zs, set(v) {
+      const setMuted = v.setMuted; v.setMuted = (m) => { window.__muted.push(m); setMuted(m); };
+      zs = v; } });` });
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url });
   await sleep(3000);
@@ -113,6 +118,12 @@ try {
   }
   if (moves === null) problems.push('no collectable spawned within 20 s');
   else if (!moves) problems.push('collectables do not bob and spin in the game');
+
+  // The mute button keeps its own flag, so each click must also hand the new setting to sound.js.
+  const mutedAtLoad = await evalJs('window.__muted.length');
+  await evalJs(`document.getElementById('mute').click(); document.getElementById('mute').click()`);
+  const muteCalls = (await evalJs(`window.__muted.slice(${mutedAtLoad})`)) || [];
+  if (JSON.stringify(muteCalls) !== '[true,false]') problems.push(`mute clicks sent ${JSON.stringify(muteCalls)} to the sound, not [true,false]`);
 
   const csp = (await evalJs('window.__csp')) || [];
   for (const v of csp) problems.push(`CSP violation: ${v}`);
