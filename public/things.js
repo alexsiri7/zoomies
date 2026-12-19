@@ -58,16 +58,17 @@ function hurdle(){const g=new THREE.Group();g.userData.marker='hurdle';
   g.add(box(0.08,1.05,0.08,HURDLE,-0.95,0.525,0.5),box(0.08,1.05,0.08,HURDLE,0.95,0.525,0.5),box(1.98,0.1,0.1,HURDLE,0,1.05,0.5));return g;}
 const low=fn=>()=>{const g=fn();g.add(hurdle());return g;};
 
+const ob=(build,label)=>({build,label});
 const LEVELS=[
   {name:'The hallway',env:0,tune:0,finish:backDoor,
-   tall:{bookcase:[bookcase,'the bookcase'],armchair:[armchair,'the armchair'],plant:[plant,'the plant']},
-   low:{pouffe:[low(pouffe),'the footstool'],books:[low(bookStack),'a pile of books']}},
+   tall:{bookcase:ob(bookcase,'the bookcase'),armchair:ob(armchair,'the armchair'),plant:ob(plant,'the plant')},
+   low:{pouffe:ob(low(pouffe),'the footstool'),books:ob(low(bookStack),'a pile of books')}},
   {name:'The garden',env:1,tune:1,finish:gardenGate,
-   tall:{bush:[bush,'a bush'],birdbath:[birdbath,'the bird bath'],sunflowers:[sunflowers,'the sunflowers']},
-   low:{flowerpot:[low(flowerpot),'a flowerpot'],hedgehog:[low(hedgehog),'a hedgehog']}},
+   tall:{bush:ob(bush,'a bush'),birdbath:ob(birdbath,'the bird bath'),sunflowers:ob(sunflowers,'the sunflowers')},
+   low:{flowerpot:ob(low(flowerpot),'a flowerpot'),hedgehog:ob(low(hedgehog),'a hedgehog')}},
   {name:'The rooftops',env:2,tune:2,finish:atticWindow,
-   tall:{chimney:[chimney,'a chimney'],dish:[dish,'a satellite dish'],aerial:[aerial,'a TV aerial']},
-   low:{skylight:[low(skylight),'a skylight'],pigeon:[low(pigeon),'a pigeon']}}
+   tall:{chimney:ob(chimney,'a chimney'),dish:ob(dish,'a satellite dish'),aerial:ob(aerial,'a TV aerial')},
+   low:{skylight:ob(low(skylight),'a skylight'),pigeon:ob(low(pigeon),'a pigeon')}}
 ];
 
 const kibbleGeo=new THREE.DodecahedronGeometry(0.13,0);

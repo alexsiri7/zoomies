@@ -78,7 +78,7 @@ check('bowl', bowl, collectable);
 let obstacles = 0;
 for (const L of LEVELS) {
   for (const [kind, isLow] of [['tall', false], ['low', true]]) {
-    for (const [name, [build]] of Object.entries(L[kind])) { check(`${L.name} ${kind} ${name}`, build, obstacle(isLow)); obstacles++; }
+    for (const [name, { build }] of Object.entries(L[kind])) { check(`${L.name} ${kind} ${name}`, build, obstacle(isLow)); obstacles++; }
   }
   check(`${L.name} finish`, L.finish, finish);
 }
