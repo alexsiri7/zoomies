@@ -1,6 +1,6 @@
 // Headless Chrome smoke test with no dependencies (Node >= 22 for the global WebSocket).
 // Usage: node tests/smoke.mjs <url> [screenshot-dir]
-// Fails on uncaught JS errors, console errors, CSP violations, a missing WebGL canvas,
+// Fails on uncaught JS errors, console errors, CSP violations, a web font that fails to load, a missing WebGL canvas,
 // or collectables that do not bob and spin in the running game.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -88,6 +88,10 @@ try {
     return { title: document.title, three: typeof THREE !== 'undefined' && THREE.REVISION, canvas: !!c, w: c && c.width, h: c && c.height,
              gl: !!(c && (c.getContext('webgl2') || c.getContext('webgl'))) }; })()`);
   await shot('menu.png');
+
+  const fonts = (await evalJs('[...document.fonts].map((f) => ({ family: f.family, status: f.status }))')) || [];
+  for (const f of fonts) if (f.status !== 'loaded') problems.push(`web font ${f.family} did not load (${f.status})`);
+  for (const family of ['Bungee', 'Nunito']) if (!fonts.some((f) => f.family === family)) problems.push(`web font ${family} is not declared`);
 
   // Start a run and let it play for a moment.
   await evalJs(`document.getElementById('playBtn') && document.getElementById('playBtn').click()`);
