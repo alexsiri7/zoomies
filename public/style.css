@@ -36,6 +36,8 @@ body{background:#f1d9bb;color:var(--ink);overflow:hidden;font-family:Nunito,syst
 .panel h1{font-family:Bungee,Impact,sans-serif;font-weight:400;font-size:clamp(52px,16vw,96px);line-height:.95;margin:0 0 16px;color:var(--ginger);text-shadow:0 5px 0 var(--ink)}
 .panel p{max-width:30ch;margin:0 0 10px;font-size:17px;line-height:1.45;font-weight:600}
 .panel .how{font-size:15px;opacity:.8;margin-bottom:26px}
+.panel .note{max-width:36ch;margin:24px 0 0;font-size:12px;line-height:1.4;opacity:.7}
+.panel .note code{font-size:11px}
 .panel .big{font-family:Bungee,Impact,sans-serif;font-size:56px;margin:4px 0 6px;color:var(--ginger)}
 button{font:800 19px Nunito,system-ui,sans-serif;background:var(--ginger);color:var(--cream);border:0;border-radius:999px;padding:15px 44px;cursor:pointer;box-shadow:0 5px 0 var(--ink)}
 button:active{transform:translateY(3px);box-shadow:0 2px 0 var(--ink)}
