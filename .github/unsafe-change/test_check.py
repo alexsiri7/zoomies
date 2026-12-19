@@ -231,6 +231,7 @@ class Log(unittest.TestCase):
         self.assertIn("\\n::warning", lines[1])
 
 
+class Screened(unittest.TestCase):
     def test_only_screened_without_owner_approval_counts(self):
         self.assertEqual(check.screened([
             {"number": 1, "labels": ["archon:auto-approved", "type:new-scraper"]},
