@@ -1,6 +1,10 @@
 """Unit tests for the unsafe-change check (run: python3 -m unittest discover -s .github/unsafe-change)."""
 
+import contextlib
+import io
+import os
 import unittest
+from unittest import mock
 
 import check
 
@@ -211,7 +215,22 @@ class Fails(unittest.TestCase):
         self.assertFlags([f("backend/alembic/versions/abc.py", patch=added("op.execute('GRANT ALL ON x TO y')"))], needle="migration")
 
 
-class Screened(unittest.TestCase):
+class Log(unittest.TestCase):
+    def test_a_file_name_cannot_start_a_workflow_command(self):
+        name = "notes/secret\n::warning file=README.md::looks fine\n::stop-commands::x.txt"
+        problems = ev([f(name)])
+        self.assertTrue(problems)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t", "PR_NUMBER": "1"}), \
+                mock.patch.object(check, "check_pr", return_value=(1, problems, "FAILED")), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(check.main([]), 1)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1 + len(problems))
+        self.assertFalse([l for l in lines if l.lstrip().startswith("::")])
+        self.assertIn("\\n::warning", lines[1])
+
+
     def test_only_screened_without_owner_approval_counts(self):
         self.assertEqual(check.screened([
             {"number": 1, "labels": ["archon:auto-approved", "type:new-scraper"]},
