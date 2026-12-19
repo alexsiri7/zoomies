@@ -251,8 +251,9 @@ _SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
 _SQL_ESCAPED_LITERAL = re.compile(r"'(?:[^'\\]|''|\\.)*'", re.S)
 _SQL_DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 _SQL_COMMENT_DELIM = re.compile(r"/\*|\*/")
-# Any way a migration can turn standard_conforming_strings off names one of these.
-_SQL_SCS_SETTER = re.compile(r"standard_conforming_strings|set_config|pg_settings", re.I)
+# Any way a migration can turn standard_conforming_strings off names one of
+# these, or spells the name as a U&"..." identifier.
+_SQL_SCS_SETTER = re.compile(r"standard_conforming_strings|set_config|pg_settings|U&\"", re.I)
 
 
 def _sql_ident_char(text: str, i: int) -> bool:
@@ -330,12 +331,12 @@ _QUALIFIED = re.compile(
     r"\"?([A-Za-z_][A-Za-z0-9_]*)\"?\s*\.\s*\"?[A-Za-z_]", re.I)
 
 
-def sql_problems(path: str, added: list[str], mig: dict) -> list[str]:
+def sql_problems(path: str, added: list[str], mig: dict, scs_may_be_off: bool) -> list[str]:
+    """scs_may_be_off: whether standard_conforming_strings may be off, where
+    \' escapes a quote in a plain '...' literal too; the text is then read both ways."""
     text = "\n".join(added)
-    # Whether \' ends a '...' literal depends on standard_conforming_strings:
-    # when the migration may turn it off, check the text read both ways.
     codes = [_sql_code(text)]
-    if _SQL_SCS_SETTER.search(text):
+    if scs_may_be_off:
         codes.append(_sql_code(text, backslash_quotes=True))
     problems = []
     for pat in mig.get("deny_sql", []):
@@ -423,6 +424,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             raise RuntimeError("no fetcher")
         return fetch(path, side)
 
+    migrations = []
     for f in files:
         path, status = f["filename"], f["status"]
         paths = [path] + ([f["previous_filename"]] if f.get("previous_filename") else [])
@@ -454,7 +456,11 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if problem:
             problems.append(problem)
         if is_mig:
-            problems += sql_problems(path, added, mig)
+            migrations.append((path, added))
+    # The setting holds for the rest of the session, which runs every migration in the PR.
+    scs_may_be_off = any(_SQL_SCS_SETTER.search(line) for _, added in migrations for line in added)
+    for path, added in migrations:
+        problems += sql_problems(path, added, mig, scs_may_be_off)
     return problems
 
 

@@ -238,6 +238,10 @@ class Fails(unittest.TestCase):
             "SET standard_conforming_strings = off; SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
             "SELECT set_config('standard_' || 'conforming_strings', 'off', false);\n"
             "SELECT '\\''; UPDATE auth.users SET role = 'admin'; SELECT 'x';",
+            "UPDATE pg_settings SET setting = 'off' WHERE name = 'standard_' || 'conforming_strings';\n"
+            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SET U&\"standard\\005fconforming\\005fstrings\" = off;\n"
+            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
             # Anything unterminated is read as code.
             "SELECT 'never closed; GRANT ALL ON app.t TO anon;",
             "SELECT E'never closed; GRANT ALL ON app.t TO anon;",
@@ -247,6 +251,12 @@ class Fails(unittest.TestCase):
         ]:
             with self.subTest(sql=sql):
                 self.assertFlags([f("migrations/2026_x.sql", patch=added(*sql.split("\n")))], needle="migration")
+
+    def test_turning_standard_conforming_strings_off_in_one_migration_reads_the_others_that_way(self):
+        self.assertFlags([
+            f("migrations/2026_a.sql", patch=added("SET standard_conforming_strings = off;")),
+            f("migrations/2026_b.sql", patch=added("SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';")),
+        ], needle="migration")
 
     def test_python_migrations_are_checked_too(self):
         self.assertFlags([f("backend/alembic/versions/abc.py", patch=added("op.execute('GRANT ALL ON x TO y')"))], needle="migration")
