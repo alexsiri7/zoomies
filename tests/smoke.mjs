@@ -17,8 +17,10 @@ let chromeStderr = '';
 let chromeExit = null;
 const chrome = spawn(chromeBin, [
   // Some CI runner kernels restrict unprivileged user namespaces, which Chrome's sandbox needs;
-  // without this flag Chrome hangs on launch instead of erroring. This page is our own trusted
-  // local build, not third-party web content, so disabling the sandbox here is low-risk.
+  // without this flag Chrome hangs on launch instead of erroring. The page is our own build, but
+  // it does run one third-party script: Three.js r128 from cdnjs, pinned by its SRI hash, the
+  // only external file the CSP allows. CI runs on an ephemeral runner with a read-only token and
+  // no persisted credentials, so disabling the sandbox there is low-risk.
   '--headless=new', '--no-sandbox', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'zoomies-'))}`,
   '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   '--autoplay-policy=no-user-gesture-required', '--window-size=390,844', 'about:blank',
