@@ -18,7 +18,7 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
 };
 // Pages configuration files are never served.
-const HIDDEN = new Set(['_headers', '_redirects', '_routes.json']);
+const HIDDEN = new Set(['_headers', '_redirects', '_routes.json', '_worker.js']);
 
 function parseHeaders(text) {
   const rules = [];
