@@ -280,6 +280,13 @@ def sql_problems(path: str, added: list[str], mig: dict) -> list[str]:
 # ── evaluation (pure apart from `fetch`; unit-tested) ────────────────────────
 
 
+def _check_deny_path(paths: list[str], deny: list[str]) -> str | None:
+    hit = next((g for p in paths for g in deny if glob_match(p, g)), None)
+    if hit is None:
+        return None
+    return "%s: CI/deploy/infra path (%s)" % (paths[0], hit)
+
+
 def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     """Problems with the PR's files (empty = pass).
 
@@ -304,9 +311,9 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     for f in files:
         path, status = f["filename"], f["status"]
         paths = [path] + ([f["previous_filename"]] if f.get("previous_filename") else [])
-        hit = next((g for p in paths for g in deny if glob_match(p, g)), None)
-        if hit:
-            problems.append("%s: CI/deploy/infra path (%s)" % (path, hit))
+        problem = _check_deny_path(paths, deny)
+        if problem:
+            problems.append(problem)
             continue
         word = next((w for p in paths if not any(glob_match(p, g) for g in exempt)
                      for w in words if w in p.lower()), None)
