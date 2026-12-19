@@ -251,6 +251,17 @@ _SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
 _SQL_ESCAPED_LITERAL = re.compile(r"'(?:[^'\\]|''|\\.)*'", re.S)
 _SQL_DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 _SQL_COMMENT_DELIM = re.compile(r"/\*|\*/")
+# PostgreSQL joins two string literals separated by whitespace with a newline in it.
+_SQL_CONTINUE = re.compile(r"[ \t\f]*(?:--[^\n\r]*)?[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*(?=')")
+# What precedes a string literal, less its E or U& prefix, when PostgreSQL runs
+# it as code: a DO block, or a function body after AS. A DO block's language
+# name may be any identifier or string, which _sql_code leaves as '' or $tag$...$tag$.
+_SQL_BODY_BEFORE = re.compile(
+    r"\b(?:DO(?: LANGUAGE (?:\w+|\$\w*\$[^$]*\$\w*\$|(?:E|U&)?(?:''|\"[^\"]*\")(?: UESCAPE '')?))?|AS) ?\Z", re.I)
+_SQL_E_ESCAPE = re.compile(r"''|\\(?:([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))", re.S)
+_SQL_C_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+_SQL_UESCAPE = re.compile(r"UESCAPE\b", re.I)
+_SQL_UESCAPE_CHAR = re.compile(r"'([^'])'")
 # Any way a migration can turn standard_conforming_strings off names one of
 # these, or spells the name as a U&"..." identifier.
 _SQL_SCS_SETTER = re.compile(r"standard_conforming_strings|set_config|pg_settings|U&\"", re.I)
@@ -271,6 +282,64 @@ def _sql_comment_end(text: str, i: int) -> int | None:
     return None
 
 
+def _sql_skip_blank(text: str, i: int) -> int:
+    """Where the next token after whitespace and comments at i starts."""
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if text.startswith("--", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+        elif text.startswith("/*", i) and (end := _sql_comment_end(text, i)) is not None:
+            i = end
+        else:
+            return i
+
+
+def _chr(n: int) -> str:
+    return chr(n) if n <= 0x10FFFF else ""
+
+
+def _sql_e_unescape(body: str) -> str:
+    """The value of an E'...' literal's body."""
+    def one(m):
+        octal, x, u, big_u, c = m.groups()
+        if m.group(0) == "''":
+            return "'"
+        if c is not None:
+            return _SQL_C_ESCAPES.get(c, c)
+        return _chr(int(octal, 8) if octal else int(x or u or big_u, 16))
+    return _SQL_E_ESCAPE.sub(one, body)
+
+
+def _sql_u_unescape(body: str, esc: str) -> str:
+    """The value of a U&'...' literal's body, whose escape character is esc."""
+    e = re.escape(esc)
+    return re.sub(e + r"(?:([0-9A-Fa-f]{4})|\+([0-9A-Fa-f]{6})|" + e + ")",
+                  lambda m: _chr(int(m.group(1) or m.group(2), 16)) if m.group(1) or m.group(2) else esc,
+                  body.replace("''", "'"))
+
+
+def _sql_string(text: str, i: int, escaped: bool) -> tuple[int, str] | None:
+    """End and raw body of the string literal at i, with any continuations; None if unterminated."""
+    literal = _SQL_ESCAPED_LITERAL if escaped else _SQL_LITERAL
+    body = ""
+    while (m := literal.match(text, i)) is not None:
+        body += m.group(0)[1:-1]
+        if (c := _SQL_CONTINUE.match(text, m.end())) is None:
+            return m.end(), body
+        i = c.end()
+    return None
+
+
+def _sql_uescape(text: str, i: int) -> str:
+    """The escape character a UESCAPE clause at i names; \\ without one."""
+    i = _sql_skip_blank(text, i)
+    if (m := _SQL_UESCAPE.match(text, i)) and (c := _SQL_UESCAPE_CHAR.match(text, _sql_skip_blank(text, m.end()))):
+        return c.group(1)
+    return "\\"
+
+
 def _sql_code(text: str, backslash_quotes: bool = False) -> str:
     """SQL with comments removed and string literals replaced by ''.
 
@@ -279,14 +348,22 @@ def _sql_code(text: str, backslash_quotes: bool = False) -> str:
     cannot move where a literal ends and hide the statements after it.
     backslash_quotes reads \\' as an escaped quote in plain '...' literals
     too (standard_conforming_strings off). A $tag$ body is kept and read
-    the same way, as it is usually function code. Anything unterminated
-    is kept as code.
+    the same way, as it is usually function code, and so is the value of
+    a literal PostgreSQL runs as code (a DO block or a function body after
+    AS). Anything unterminated is kept as code.
     """
     out = []
+    tail = ""
+
+    def emit(code: str) -> None:
+        nonlocal tail
+        out.append(code)
+        tail = re.sub(r"\s+", " ", tail + code)[-200:]
+
     i = 0
     while (m := _SQL_SPECIAL.search(text, i)) is not None:
         start = m.start()
-        out.append(text[i:start])
+        emit(text[i:start])
         i = start + 1
         token = m.group(0)
         if token == "--":
@@ -296,31 +373,41 @@ def _sql_code(text: str, backslash_quotes: bool = False) -> str:
         elif token == "/*":
             end = _sql_comment_end(text, start)
             if end is not None:
-                out.append(" ")
+                emit(" ")
                 i = end
                 continue
-            out.append(token)
+            emit(token)
             i = start + 2
         elif token == '"':
             end = text.find('"', i)
             i = len(text) if end < 0 else end + 1
-            out.append(text[start:i])
+            emit(text[start:i])
         elif token == "'":
-            escaped = backslash_quotes or (text[start - 1:start] in ("E", "e")
-                                           and not _sql_ident_char(text, start - 2))
-            lit = (_SQL_ESCAPED_LITERAL if escaped else _SQL_LITERAL).match(text, start)
+            e_prefix = text[start - 1:start] in ("E", "e") and not _sql_ident_char(text, start - 2)
+            u_prefix = text[start - 2:start].upper() == "U&" and not _sql_ident_char(text, start - 3)
+            escaped = backslash_quotes or e_prefix
+            lit = _sql_string(text, start, escaped)
             if lit is None:
-                out.append(text[start:])
+                emit(text[start:])
                 return "".join(out)
-            out.append("''")
-            i = lit.end()
+            i, body = lit
+            if not _SQL_BODY_BEFORE.search(tail[:len(tail) - e_prefix - 2 * u_prefix]):
+                emit("''")
+                continue
+            if escaped:
+                body = _sql_e_unescape(body)
+            elif u_prefix:
+                body = _sql_u_unescape(body, _sql_uescape(text, i))
+            else:
+                body = body.replace("''", "'")
+            emit(" " + _sql_code(body, backslash_quotes) + " ")
         else:
             tag = None if _sql_ident_char(text, start - 1) else _SQL_DOLLAR_TAG.match(text, start)
             end = -1 if tag is None else text.find(tag.group(0), tag.end())
             if end < 0:
-                out.append(token)
+                emit(token)
                 continue
-            out.append(tag.group(0) + _sql_code(text[tag.end():end], backslash_quotes) + tag.group(0))
+            emit(tag.group(0) + _sql_code(text[tag.end():end], backslash_quotes) + tag.group(0))
             i = end + len(tag.group(0))
     out.append(text[i:])
     return "".join(out)
@@ -457,7 +544,8 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             problems.append(problem)
         if is_mig:
             migrations.append((path, added))
-    # The setting holds for the rest of the session, which runs every migration in the PR.
+    # The setting holds for the rest of the session, which runs every migration
+    # in the PR. It starts on, so each setter is looked for reading it on.
     scs_may_be_off = any(_SQL_SCS_SETTER.search(_sql_code("\n".join(added))) for _, added in migrations)
     for path, added in migrations:
         problems += sql_problems(path, added, mig, scs_may_be_off)
