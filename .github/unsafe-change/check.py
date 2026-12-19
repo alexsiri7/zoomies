@@ -295,6 +295,15 @@ def _check_sensitive_path(paths: list[str], words: list[str], exempt: list[str])
     return "%s: secrets/auth-handling path (%r)" % (paths[0], word)
 
 
+def _added_lines(f: dict, path: str, status: str, get) -> list[str]:
+    if f.get("patch") is not None:
+        return _patch_added(f["patch"])
+    if status == "renamed" and not f.get("changes"):
+        return []  # a pure rename adds no lines
+    text = get(path, "head")
+    return (text or "").splitlines()
+
+
 def _check_manifest(f: dict, path: str, paths: list[str], get) -> list[str] | None:
     if not any(is_manifest(p) for p in paths):
         return None
@@ -350,17 +359,11 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         is_mig = any(glob_match(path, g) for g in mig.get("paths", []))
         if not pats and not is_mig:
             continue
-        if f.get("patch") is not None:
-            added = _patch_added(f["patch"])
-        elif status == "renamed" and not f.get("changes"):
-            added = []  # a pure rename adds no lines
-        else:
-            try:
-                text = get(path, "head")
-            except Exception as e:  # noqa: BLE001
-                problems.append("%s: no diff and could not read the file (%s)" % (path, e))
-                continue
-            added = (text or "").splitlines()
+        try:
+            added = _added_lines(f, path, status, get)
+        except Exception as e:  # noqa: BLE001
+            problems.append("%s: no diff and could not read the file (%s)" % (path, e))
+            continue
         for pat in pats:
             line = next((l for l in added if re.search(pat, l)), None)
             if line is not None:
