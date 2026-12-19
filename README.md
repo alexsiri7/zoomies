@@ -12,7 +12,7 @@ Tall things (bookcases, bushes, chimneys) have to be dodged. Low things (footsto
 
 ## Running it
 
-It's a static page with no build step: `public/index.html`, `public/style.css`, `public/things.js`, `public/rules.js` and `public/game.js`. Serve the `public` folder and open it in a browser:
+It's a static page with no build step: `public/index.html`, `public/style.css`, `public/things.js`, `public/rules.js`, `public/sound.js` and `public/game.js`. Serve the `public` folder and open it in a browser:
 
 ```sh
 node tests/serve.mjs public 8000   # or: python3 -m http.server -d public 8000
