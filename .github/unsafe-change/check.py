@@ -287,6 +287,14 @@ def _check_deny_path(paths: list[str], deny: list[str]) -> str | None:
     return "%s: CI/deploy/infra path (%s)" % (paths[0], hit)
 
 
+def _check_sensitive_path(paths: list[str], words: list[str], exempt: list[str]) -> str | None:
+    word = next((w for p in paths if not any(glob_match(p, g) for g in exempt)
+                 for w in words if w in p.lower()), None)
+    if word is None:
+        return None
+    return "%s: secrets/auth-handling path (%r)" % (paths[0], word)
+
+
 def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     """Problems with the PR's files (empty = pass).
 
@@ -315,10 +323,9 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if problem:
             problems.append(problem)
             continue
-        word = next((w for p in paths if not any(glob_match(p, g) for g in exempt)
-                     for w in words if w in p.lower()), None)
-        if word:
-            problems.append("%s: secrets/auth-handling path (%r)" % (path, word))
+        problem = _check_sensitive_path(paths, words, exempt)
+        if problem:
+            problems.append(problem)
             continue
         if any(is_manifest(p) for p in paths):
             try:
