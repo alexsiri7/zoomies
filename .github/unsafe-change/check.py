@@ -251,8 +251,13 @@ _SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
 _SQL_ESCAPED_LITERAL = re.compile(r"'(?:[^'\\]|''|\\.)*'", re.S)
 _SQL_DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 _SQL_COMMENT_DELIM = re.compile(r"/\*|\*/")
-# A string literal PostgreSQL runs as code: a DO block, or a function body after AS.
-_SQL_BODY_BEFORE = re.compile(r"\b(?:DO(?: LANGUAGE (?:\w+|\"[^\"]*\"))?|AS) ?(?:E|U&)?\Z", re.I)
+# PostgreSQL joins two string literals separated by whitespace with a newline in it.
+_SQL_CONTINUE = re.compile(r"[ \t\f]*(?:--[^\n\r]*)?[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*(?=')")
+# What precedes a string literal, less its E or U& prefix, when PostgreSQL runs
+# it as code: a DO block, or a function body after AS. A DO block's language
+# name may be any identifier or string, which _sql_code leaves as '' or $tag$...$tag$.
+_SQL_BODY_BEFORE = re.compile(
+    r"\b(?:DO(?: LANGUAGE (?:\w+|\$\w*\$[^$]*\$\w*\$|(?:E|U&)?(?:''|\"[^\"]*\")(?: UESCAPE '')?))?|AS) ?\Z", re.I)
 _SQL_E_ESCAPE = re.compile(r"''|\\(?:([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))", re.S)
 _SQL_C_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 _SQL_UESCAPE = re.compile(r"UESCAPE\b", re.I)
@@ -315,6 +320,18 @@ def _sql_u_unescape(body: str, esc: str) -> str:
                   body.replace("''", "'"))
 
 
+def _sql_string(text: str, i: int, escaped: bool) -> tuple[int, str] | None:
+    """End and raw body of the string literal at i, with any continuations; None if unterminated."""
+    literal = _SQL_ESCAPED_LITERAL if escaped else _SQL_LITERAL
+    body = ""
+    while (m := literal.match(text, i)) is not None:
+        body += m.group(0)[1:-1]
+        if (c := _SQL_CONTINUE.match(text, m.end())) is None:
+            return m.end(), body
+        i = c.end()
+    return None
+
+
 def _sql_uescape(text: str, i: int) -> str:
     """The escape character a UESCAPE clause at i names; \\ without one."""
     i = _sql_skip_blank(text, i)
@@ -366,20 +383,20 @@ def _sql_code(text: str, backslash_quotes: bool = False) -> str:
             i = len(text) if end < 0 else end + 1
             emit(text[start:i])
         elif token == "'":
-            escaped = backslash_quotes or (text[start - 1:start] in ("E", "e")
-                                           and not _sql_ident_char(text, start - 2))
-            lit = (_SQL_ESCAPED_LITERAL if escaped else _SQL_LITERAL).match(text, start)
+            e_prefix = text[start - 1:start] in ("E", "e") and not _sql_ident_char(text, start - 2)
+            u_prefix = text[start - 2:start].upper() == "U&" and not _sql_ident_char(text, start - 3)
+            escaped = backslash_quotes or e_prefix
+            lit = _sql_string(text, start, escaped)
             if lit is None:
                 emit(text[start:])
                 return "".join(out)
-            i = lit.end()
-            if not _SQL_BODY_BEFORE.search(tail):
+            i, body = lit
+            if not _SQL_BODY_BEFORE.search(tail[:len(tail) - e_prefix - 2 * u_prefix]):
                 emit("''")
                 continue
-            body = lit.group(0)[1:-1]
             if escaped:
                 body = _sql_e_unescape(body)
-            elif text[start - 2:start].upper() == "U&" and not _sql_ident_char(text, start - 3):
+            elif u_prefix:
                 body = _sql_u_unescape(body, _sql_uescape(text, i))
             else:
                 body = body.replace("''", "'")

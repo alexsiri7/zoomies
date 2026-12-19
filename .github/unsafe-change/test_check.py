@@ -232,6 +232,8 @@ class Fails(unittest.TestCase):
             "SELECT E'\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
             "SELECT e'it\\'s'; GRANT ALL ON app.t TO anon; SELECT 'x';",
             "SELECT U&'d\\0061t\\0061'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            # A literal continued on the next line keeps its E'...' reading.
+            "SELECT E'a'\n'\\' '; GRANT ALL ON app.t TO anon; SELECT '';",
             "SELECT $$ ' $$; GRANT ALL ON app.t TO anon; SELECT '$$';",
             "SELECT $q$ ' $q$; GRANT ALL ON app.t TO anon; SELECT '$q$';",
             "-- don't\nGRANT ALL ON app.t TO anon; -- won't",
@@ -255,6 +257,16 @@ class Fails(unittest.TestCase):
             "DO LANGUAGE plpgsql /* x */ E'BEGIN GR\\101NT ALL ON app.t TO anon; END';",
             "CREATE FUNCTION events.f() RETURNS void LANGUAGE sql\n"
             "AS U&'GR!0041NT ALL ON app.t TO anon' UESCAPE '!';",
+            "CREATE FUNCTION events.f() RETURNS void LANGUAGE sql\n"
+            "AS U&'GR\\0041NT ALL ON app.t TO anon';",
+            "DO LANGUAGE 'plpgsql' 'BEGIN GRANT ALL ON app.t TO anon; END';",
+            "DO LANGUAGE U&\"plpgsql\" 'BEGIN GRANT ALL ON app.t TO anon; END';",
+            "DO LANGUAGE U&'plpgsql' UESCAPE '!' 'BEGIN GRANT ALL ON app.t TO anon; END';",
+            "DO LANGUAGE E'plpgsql' 'BEGIN GRANT ALL ON app.t TO anon; END';",
+            "DO LANGUAGE $l$plpgsql$l$ 'BEGIN GRANT ALL ON app.t TO anon; END';",
+            "DO 'BEGIN GR'\n'ANT ALL ON app.t TO anon; END';",
+            "CREATE FUNCTION events.f() RETURNS void LANGUAGE sql\n"
+            "AS 'GR' -- x\n-- y\n'ANT ALL ON app.t TO anon';",
             "DO 'BEGIN PERFORM set_config(''standard_conforming_strings'', ''off'', false); END';\n"
             "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
             # Anything unterminated is read as code.
