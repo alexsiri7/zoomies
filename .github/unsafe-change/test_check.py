@@ -70,6 +70,16 @@ class Passes(unittest.TestCase):
         )
         self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
 
+    def test_literals_and_comments_in_migrations_are_ignored(self):
+        sql = added(
+            "SELECT $$it's$$, $q$don't$q$;",
+            "INSERT INTO events.notes (body) VALUES ('grant it''s owner to me'), (E'revoke\\n\\'copy\\''), (U&'execute');",
+            "-- GRANT nothing: drop the old role column",
+            "/* REVOKE /* nested */ nothing */ ALTER TABLE events.notes ADD COLUMN n INT;",
+            "CREATE FUNCTION events.f() RETURNS text LANGUAGE sql AS $fn$ SELECT 'grant from public.x' $fn$;",
+        )
+        self.assertEqual(ev([f("migrations/2026_x.sql", patch=sql)]), [])
+
     def test_version_bumps_and_lockfiles_pass(self):
         base = '[package]\nname = "m"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1.0.1"\ntokio = { version = "1", features = ["rt"] }\n'
         head = base.replace('"1.0.1"', '"1.0.2"').replace('["rt"]', '["rt", "macros"]').replace('0.1.0', '0.2.0')
@@ -208,8 +218,22 @@ class Fails(unittest.TestCase):
             "COPY events.x FROM PROGRAM 'id';",
             "SELECT pg_read_file('/etc/passwd');",
             "CREATE INDEX ON auth.users (email);",
+            # A quote the literal stripper misreads must not hide the statement after it.
+            "SELECT E'\\\\'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT E'\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT e'it\\'s'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT U&'d\\0061t\\0061'; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT $$ ' $$; GRANT ALL ON app.t TO anon; SELECT '$$';",
+            "SELECT $q$ ' $q$; GRANT ALL ON app.t TO anon; SELECT '$q$';",
+            "-- don't\nGRANT ALL ON app.t TO anon; -- won't",
+            "/* don't */ GRANT ALL ON app.t TO anon; /* won't */",
+            'SELECT 1 AS "don\'t"; GRANT ALL ON app.t TO anon; SELECT 1 AS "won\'t";',
+            # With standard_conforming_strings off, \' escapes a quote in a plain literal too.
+            "SELECT '\\''; GRANT ALL ON app.t TO anon; SELECT 'x';",
+            "SELECT '\\''; UPDATE auth.users SET role = 'admin'; SELECT 'x';",
         ]:
-            self.assertFlags([f("migrations/2026_x.sql", patch=added(sql))], needle="migration")
+            with self.subTest(sql=sql):
+                self.assertFlags([f("migrations/2026_x.sql", patch=added(*sql.split("\n")))], needle="migration")
 
     def test_python_migrations_are_checked_too(self):
         self.assertFlags([f("backend/alembic/versions/abc.py", patch=added("op.execute('GRANT ALL ON x TO y')"))], needle="migration")

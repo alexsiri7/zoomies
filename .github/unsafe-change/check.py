@@ -246,10 +246,80 @@ def dependency_problems(path: str, base_text: str | None, head_text: str | None)
 # ── SQL ──────────────────────────────────────────────────────────────────────
 
 
-def _sql_code(text: str) -> str:
-    """SQL with -- comments removed and '...' literals replaced by ''."""
-    text = re.sub(r"'(?:[^']|'')*'", "''", text)
-    return re.sub(r"--[^\n]*", "", text)
+_SQL_SPECIAL = re.compile(r"--|/\*|[\"'$]")
+_SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
+_SQL_ESCAPED_LITERAL = re.compile(r"'(?:[^'\\]|''|\\.)*'", re.S)
+_SQL_DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
+_SQL_COMMENT_DELIM = re.compile(r"/\*|\*/")
+
+
+def _sql_ident_char(text: str, i: int) -> bool:
+    return i >= 0 and (text[i].isalnum() or text[i] in "_$")
+
+
+def _sql_comment_end(text: str, i: int) -> int | None:
+    """End of the /* ... */ comment at i; PostgreSQL nests them."""
+    depth = 0
+    for m in _SQL_COMMENT_DELIM.finditer(text, i):
+        depth += 1 if m.group(0) == "/*" else -1
+        if depth == 0:
+            return m.end()
+    return None
+
+
+def _sql_code(text: str, backslash_quotes: bool = False) -> str:
+    """SQL with comments removed and string literals replaced by ''.
+
+    Reads quotes the way PostgreSQL's lexer does, so a quote inside a
+    comment, a "quoted identifier", an E'...' literal or a $tag$ body
+    cannot move where a literal ends and hide the statements after it.
+    backslash_quotes reads \\' as an escaped quote in plain '...' literals
+    too (standard_conforming_strings off). A $tag$ body is kept and read
+    the same way, as it is usually function code. Anything unterminated
+    is kept as code.
+    """
+    out = []
+    i = 0
+    while (m := _SQL_SPECIAL.search(text, i)) is not None:
+        start = m.start()
+        out.append(text[i:start])
+        i = start + 1
+        token = m.group(0)
+        if token == "--":
+            i = text.find("\n", start)
+            if i < 0:
+                return "".join(out)
+        elif token == "/*":
+            end = _sql_comment_end(text, start)
+            if end is not None:
+                out.append(" ")
+                i = end
+                continue
+            out.append(token)
+            i = start + 2
+        elif token == '"':
+            end = text.find('"', i)
+            i = len(text) if end < 0 else end + 1
+            out.append(text[start:i])
+        elif token == "'":
+            escaped = backslash_quotes or (text[start - 1:start] in ("E", "e")
+                                           and not _sql_ident_char(text, start - 2))
+            lit = (_SQL_ESCAPED_LITERAL if escaped else _SQL_LITERAL).match(text, start)
+            if lit is None:
+                out.append(text[start:])
+                return "".join(out)
+            out.append("''")
+            i = lit.end()
+        else:
+            tag = None if _sql_ident_char(text, start - 1) else _SQL_DOLLAR_TAG.match(text, start)
+            end = -1 if tag is None else text.find(tag.group(0), tag.end())
+            if end < 0:
+                out.append(token)
+                continue
+            out.append(tag.group(0) + _sql_code(text[tag.end():end], backslash_quotes) + tag.group(0))
+            i = end + len(tag.group(0))
+    out.append(text[i:])
+    return "".join(out)
 
 
 _QUALIFIED = re.compile(
@@ -258,16 +328,19 @@ _QUALIFIED = re.compile(
 
 
 def sql_problems(path: str, added: list[str], mig: dict) -> list[str]:
-    code = _sql_code("\n".join(added))
+    text = "\n".join(added)
+    # Whether \' ends a '...' literal depends on standard_conforming_strings,
+    # which a migration can set: check the text read both ways.
+    codes = [_sql_code(text), _sql_code(text, backslash_quotes=True)]
     problems = []
     for pat in mig.get("deny_sql", []):
-        m = re.search(pat, code, re.I)
+        m = next((m for code in codes if (m := re.search(pat, code, re.I))), None)
         if m:
             problems.append("%s: migration does more than app-schema changes (%s)" % (path, m.group(0).strip()))
     app = {s.lower() for s in mig.get("app_schemas", [])}
     foreign = {s.lower() for s in mig.get("foreign_schemas", [])}
     bad = set()
-    for kw, schema in _QUALIFIED.findall(code):
+    for kw, schema in (q for code in codes for q in _QUALIFIED.findall(code)):
         s = schema.lower()
         if s in foreign or (kw.upper() != "ON" and app and s not in app):
             bad.add(s)
