@@ -1,7 +1,12 @@
-# unsafe-change: denylist check for PRs built from issues that only the
-# factory's automated screening vetted (see .github/unsafe-change/check.py and
-# the policy .github/unsafe-change.yml). The factory's pr-maintenance merges
-# such a PR only when this check is green; anything else passes at once.
+# unsafe-change: denylist check for factory PRs whose source issue is not
+# vetted, and for PRs that close an issue only the factory's automated
+# screening vetted (see .github/unsafe-change/check.py and the policy
+# .github/unsafe-change.yml). Anything else passes at once. The factory's
+# pr-maintenance merges a PR built from a screened issue only when this check
+# is green.
+#
+# labeled/unlabeled: pr-maintenance adds archon:source-vetted some minutes
+# after the PR opens, and takes it off when it no longer holds.
 #
 # pull_request_target on purpose: the checker and the policy come from the
 # base branch, so a PR cannot edit the check that judges it. The PR's code is
@@ -11,7 +16,7 @@ name: unsafe-change
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read

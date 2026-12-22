@@ -1,6 +1,7 @@
-# unsafe-change: denylist for PRs that close an issue only the factory's
-# automated screening vetted (label archon:auto-approved without the owner's
-# archon:approved; see interstellarai.net ops/cron/README.md "Trust model").
+# unsafe-change: denylist for factory PRs whose source issue is not vetted, and
+# for PRs that close an issue only the factory's automated screening vetted
+# (label archon:auto-approved without the owner's archon:approved; see
+# interstellarai.net ops/cron/README.md "Trust model").
 #
 # Such a PR FAILS only if it does one of the things below; everything else
 # (app code, tests, fixtures, docs, templates, CSS, ordinary migrations in the

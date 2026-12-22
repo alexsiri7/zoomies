@@ -362,5 +362,81 @@ class Screened(unittest.TestCase):
         self.assertFalse(check.glob_match("docs/ops/x.md", "ops/*"))
 
 
+class Applies(unittest.TestCase):
+    """Which PRs check_pr judges; each PR here touches a denied path."""
+
+    DENIED = [f(".github/workflows/ci.yml", "modified")]
+    VET = ("labeled", "archon:source-vetted", "alexsiri7")
+
+    def check(self, author="alex-siri-ltd-factory[bot]", head="archon/task-1", body="", labels=(), events=(),
+              issue_labels=("archon:auto-approved",)):
+        def api(url, data=None):
+            path, _, query = url.partition("?")
+            page = int(query.rpartition("page=")[2] or 1) - 1
+            if path.endswith("/graphql"):
+                return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": []}}}}}
+            if path == "/pulls/1":
+                return {"number": 1, "body": body, "user": {"login": author}, "changed_files": 1,
+                        "labels": [{"name": l} for l in labels],
+                        "head": {"ref": head, "sha": "h"}, "base": {"sha": "b"}}
+            if path == "/pulls/1/files":
+                return self.DENIED
+            if path == "/issues/1/events":
+                if isinstance(events, Exception):
+                    raise events
+                return [{"event": e, "label": {"name": l}, "actor": {"login": a}} if l else
+                        {"event": e, "actor": None} for e, l, a in events][page * 100:(page + 1) * 100]
+            self.assertEqual(path, "/issues/12")
+            return {"labels": [{"name": l} for l in issue_labels]}
+
+        gh = check.GitHub("o/r", "t")
+        with mock.patch.object(gh, "api", api):
+            return check.check_pr(gh, 1, POLICY)[0]
+
+    def test_a_factory_pr_is_checked_whatever_its_body_says(self):
+        for body in ["", None, "Refs #12", "Closes #12"]:
+            with self.subTest(body=body):
+                self.assertEqual(self.check(body=body), 1)
+
+    def test_a_factory_pr_is_known_by_its_branch_or_its_author(self):
+        self.assertEqual(self.check(author="someone", head="archon/task-1"), 1)
+        self.assertEqual(self.check(author="alex-siri-ltd-factory[bot]", head="fix"), 1)
+        self.assertEqual(self.check(author="alexsiri7-factory", head="fix"), 1)
+
+    def test_a_factory_pr_the_owner_vetted_is_not_applicable(self):
+        other = [("closed", None, None), ("labeled", "bug", "alexsiri7-factory")]
+        self.assertEqual(self.check(labels=["archon:source-vetted"], events=[self.VET] + other), 0)
+
+    def test_the_label_counts_only_while_the_owner_added_it_last(self):
+        by_factory = ("labeled", "archon:source-vetted", "alexsiri7-factory")
+        removed = ("unlabeled", "archon:source-vetted", "alexsiri7")
+        noise = [("labeled", "bug", "alexsiri7")] * 100
+        for name, labels, events in [
+            ("label gone", [], [self.VET]),
+            ("added by the factory", ["archon:source-vetted"], [by_factory]),
+            ("re-added by the factory", ["archon:source-vetted"], [self.VET, removed, by_factory]),
+            ("re-added on a later page", ["archon:source-vetted"], [self.VET] + noise + [removed, by_factory]),
+            ("removed last", ["archon:source-vetted"], [self.VET, removed]),
+            ("no event", ["archon:source-vetted"], []),
+        ]:
+            with self.subTest(name):
+                self.assertEqual(self.check(labels=labels, events=events), 1)
+
+    def test_an_unreadable_label_history_is_not_a_pass(self):
+        with self.assertRaises(OSError):
+            self.check(labels=["archon:source-vetted"], events=OSError("no answer"))
+
+    def test_a_vetted_factory_pr_that_closes_a_screened_issue_is_checked(self):
+        self.assertEqual(self.check(body="Closes #12", labels=["archon:source-vetted"], events=[self.VET]), 1)
+
+    def test_other_prs_are_judged_on_the_issues_they_close(self):
+        def owner(**kw):
+            return self.check(author="alexsiri7", head="fix", **kw)
+        self.assertEqual(owner(), 0)
+        self.assertEqual(owner(body="Refs #12"), 0)
+        self.assertEqual(owner(body="Closes #12"), 1)
+        self.assertEqual(owner(body="Closes #12", issue_labels=["archon:auto-approved", "archon:approved"]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

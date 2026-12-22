@@ -3,9 +3,17 @@
 
 The factory (interstellarai.net ops/cron) screens issues that public
 channels file (site suggestions, Sentry events, ...) and labels the ones it
-lets an agent work `archon:auto-approved`. A PR that closes such an issue
-(without the owner's `archon:approved`) fails this check only if it does
-something on the denylist in .github/unsafe-change.yml:
+lets an agent work `archon:auto-approved`. The denylist applies to:
+
+  - every PR the factory opened, unless pr-maintenance vouches for its source
+    issues with `archon:source-vetted`, added by the owner's account. The
+    factory writes its PRs' text and can add labels itself, so neither a
+    missing link nor the label alone exempts one;
+  - every PR that closes such an issue without the owner's `archon:approved`.
+
+The rule is in interstellarai.net ops/cron/README.md, "What a project's
+`check.py` should read". Such a PR fails this check only if it does something
+on the denylist in .github/unsafe-change.yml:
 
   1. touches CI/deploy/infra/agent-instruction paths (deny_paths + extra_deny_paths);
   2. touches a path naming secrets/credential/auth handling (sensitive_path_words,
@@ -25,11 +33,11 @@ base branch: a PR cannot weaken the check that judges it. It never checks
 out or runs PR code; it reads the PR's file list, patches and manifest
 contents from the API as data.
 
-PRs that close no screened-only issue pass at once ("not applicable").
+Any other PR passes at once ("not applicable").
 
 Usage (CI): GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo PR_NUMBER=n check.py
 Dry run:    check.py --dry-run [--policy FILE] PR... (uses `gh auth token`,
-            treats every PR as screened; prints the verdict per PR)
+            applies the denylist to every PR; prints the verdict per PR)
 """
 
 from __future__ import annotations
@@ -52,6 +60,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 POLICY_PATH = os.path.join(HERE, "..", "unsafe-change.yml")
 
 CLOSING_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
+
+# The factory's PRs: the default TRUSTED_AUTHORS of interstellarai.net
+# ops/cron/lib/trust.sh without the owner. A login added there goes here too.
+FACTORY_AUTHORS = ("alex-siri-ltd-factory[bot]", "alexsiri7-factory")
+FACTORY_BRANCH_PREFIX = "archon/"
+SOURCE_VETTED_LABEL = "archon:source-vetted"
+SOURCE_VETTED_BY = "alexsiri7"
 
 MANIFESTS = ("Cargo.toml", "package.json", "pyproject.toml", "go.mod", "pubspec.yaml")
 REQUIREMENTS_RE = re.compile(r"requirements[^/]*\.txt$")
@@ -560,6 +575,10 @@ def screened(issues: list[dict], policy: dict) -> list[int]:
             if screened_label in i["labels"] and approved_label not in i["labels"]]
 
 
+def factory_pr(pull: dict) -> bool:
+    return pull["head"]["ref"].startswith(FACTORY_BRANCH_PREFIX) or pull["user"]["login"] in FACTORY_AUTHORS
+
+
 # ── GitHub I/O ───────────────────────────────────────────────────────────────
 
 
@@ -585,14 +604,28 @@ class GitHub:
                 return None
             raise
 
-    def pr_files(self, pr: int) -> list[dict]:
-        files, page = [], 1
+    def api_list(self, url: str) -> list[dict]:
+        items, page = [], 1
         while True:
-            batch = self.api("/pulls/%d/files?per_page=100&page=%d" % (pr, page))
-            files += batch
+            batch = self.api("%s?per_page=100&page=%d" % (url, page))
+            items += batch
             if len(batch) < 100:
-                return files
+                return items
             page += 1
+
+    def pr_files(self, pr: int) -> list[dict]:
+        return self.api_list("/pulls/%d/files" % pr)
+
+    def source_vetted(self, pull: dict) -> bool:
+        """Whether the PR carries SOURCE_VETTED_LABEL and SOURCE_VETTED_BY put it there."""
+        if SOURCE_VETTED_LABEL not in [l["name"] for l in pull["labels"]]:
+            return False
+        # GitHub lists events oldest first.
+        changes = [e for e in self.api_list("/issues/%d/events" % pull["number"])
+                   if e["event"] in ("labeled", "unlabeled") and e["label"]["name"] == SOURCE_VETTED_LABEL]
+        if not changes or changes[-1]["event"] != "labeled":
+            return False
+        return (changes[-1]["actor"] or {}).get("login") == SOURCE_VETTED_BY
 
     def closing_issues(self, pr: int, body: str) -> list[dict]:
         owner, name = self.repo.split("/", 1)
@@ -618,18 +651,23 @@ def check_pr(gh: GitHub, pr: int, policy: dict, force: bool = False) -> tuple[in
     """(exit code, problems, summary line)."""
     pull = gh.api("/pulls/%d" % pr)
     nums = screened(gh.closing_issues(pr, pull.get("body") or ""), policy)
-    if not nums and not force:
-        return 0, [], "unsafe-change: not applicable (the PR closes no issue that only automated screening vetted)"
+    if nums:
+        reason = "closes " + ", ".join("#%d" % n for n in nums)
+    elif force:
+        reason = "forced"
+    elif factory_pr(pull) and not gh.source_vetted(pull):
+        reason = "factory PR without a vetted source issue"
+    else:
+        return 0, [], "unsafe-change: not applicable (no source issue that only automated screening vetted)"
     files = gh.pr_files(pr)
     shas = {"base": pull["base"]["sha"], "head": pull["head"]["sha"]}
     problems = []
     if len(files) < pull.get("changed_files", 0):
         problems.append("the API listed %d of %d changed files" % (len(files), pull["changed_files"]))
     problems += evaluate(files, policy, lambda path, side: gh.content(path, shas[side]))
-    closes = ", ".join("#%d" % n for n in nums) or "(none; forced)"
     if problems:
-        return 1, problems, "unsafe-change: FAILED (closes %s):" % closes
-    return 0, [], "unsafe-change: ok — %d file(s), nothing on the denylist (closes %s)" % (len(files), closes)
+        return 1, problems, "unsafe-change: FAILED (%s):" % reason
+    return 0, [], "unsafe-change: ok — %d file(s), nothing on the denylist (%s)" % (len(files), reason)
 
 
 def one_line(text: str) -> str:
