@@ -1,7 +1,7 @@
 // Headless Chrome smoke test with no dependencies (Node >= 22 for the global WebSocket).
 // Usage: node tests/smoke.mjs <url> [screenshot-dir]
 // Fails on uncaught JS errors, console errors, CSP violations, a web font that fails to load, a missing WebGL canvas,
-// collectables that do not bob and spin in the running game, or a mute button that does not reach the sound.
+// collectables that do not bob and spin in the running game, a pickup that widens (and so zooms) the page, or a mute button that does not reach the sound.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,7 +83,7 @@ try {
   await send('Page.navigate', { url });
   await sleep(3000);
 
-  const evalJs = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result?.result?.value;
+  const evalJs = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
   const shot = async (name) => {
     if (!shotDir) return;
     mkdirSync(shotDir, { recursive: true });
@@ -118,6 +118,19 @@ try {
   }
   if (moves === null) problems.push('no collectable spawned within 20 s');
   else if (!moves) problems.push('collectables do not bob and spin in the game');
+
+  // A pickup pops the kibble counter. Held at its largest, the pop must not widen the page: a phone
+  // browser answers a wider page by rescaling the whole view, so the game appears to zoom.
+  const pop = await evalJs(`new Promise((done) => {
+    const k = document.getElementById('kibble'), before = innerWidth, page = document.documentElement;
+    k.classList.remove('pop'); void k.offsetWidth; k.classList.add('pop');
+    const anims = k.getAnimations(); anims.forEach((a) => { a.pause(); a.currentTime = 0; });
+    setTimeout(() => done({ anims: anims.length, before, after: innerWidth, scroll: page.scrollWidth, client: page.clientWidth }), 300);
+  })`);
+  await shot('pickup.png');
+  await evalJs(`document.getElementById('kibble').classList.remove('pop')`);
+  if (!pop || !pop.anims) problems.push('the kibble counter does not pop');
+  else if (pop.after !== pop.before || pop.scroll > pop.client) problems.push(`the kibble pop widens the page, which zooms the view on phones: ${JSON.stringify(pop)}`);
 
   // The mute button keeps its own flag, so each click must also hand the new setting to sound.js.
   const mutedAtLoad = await evalJs('window.__muted.length');
